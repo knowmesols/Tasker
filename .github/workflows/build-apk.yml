@@ -27,6 +27,31 @@ jobs:
           else
             printf '\nsubprojects {\n    tasks.configureEach { t -> if (t.name.startsWith("lint")) { t.enabled = false } }\n}\n' >> android/build.gradle
           fi
+      - name: Fixed signing key (if secrets are set)
+        env:
+          KS_B64: ${{ secrets.KEYSTORE_B64 }}
+          KS_PW: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > android/app/tasker.jks
+            cat >> android/app/build.gradle.kts <<EOF
+
+          android {
+              signingConfigs {
+                  create("tasker") {
+                      storeFile = file("tasker.jks")
+                      storePassword = "$KS_PW"
+                      keyAlias = "tasker"
+                      keyPassword = "$KS_PW"
+                  }
+              }
+              buildTypes {
+                  getByName("release") { signingConfig = signingConfigs.getByName("tasker") }
+              }
+          }
+          EOF
+            echo "Using fixed keystore"
+          fi
       - name: Set app name
         run: sed -i 's/android:label="[^"]*"/android:label="Tasker"/' android/app/src/main/AndroidManifest.xml
       - run: flutter pub get
