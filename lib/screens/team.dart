@@ -1,0 +1,192 @@
+import 'package:flutter/material.dart';
+import '../main.dart';
+import '../store.dart';
+import '../theme.dart';
+import '../widgets/common.dart';
+import 'home.dart';
+
+Color _fg() => store.themeMode == 'Dark' ? Colors.white : C.text;
+final _emailRe = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
+
+class TeamScreen extends StatelessWidget {
+  const TeamScreen({super.key});
+  @override
+  Widget build(BuildContext context) {
+    return Screen(
+      title: 'Team',
+      back: false,
+      nav: const AppNav(3),
+      trailing: IconButton(tooltip: 'Team chat', icon: Icon(Icons.chat_bubble_rounded, color: _fg()), onPressed: () => go(context, '/chat')),
+      body: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        for (var i = 0; i < members.length; i++) ...[
+          Card2(
+            onTap: () => go(context, '/member', args: i),
+            child: Row(children: [
+              CircleAvatar(radius: 24, backgroundColor: tileFor(i), child: Text(members[i].initials, style: ts(14, w: FontWeight.w600))),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(i == 0 ? '${members[i].name} (You)' : members[i].name, style: ts(14, w: FontWeight.w600, color: _fg())),
+                  Text(members[i].role, style: ts(12, color: C.grey)),
+                ]),
+              ),
+              Text('${members[i].tasks} tasks', style: ts(11, color: C.grey)),
+            ]),
+          ),
+          gap12,
+        ],
+        gap8,
+        PrimaryBtn('Invite teammate', onTap: () => go(context, '/invite')),
+      ]),
+    );
+  }
+}
+
+class MemberScreen extends StatefulWidget {
+  final int initial;
+  const MemberScreen({super.key, this.initial = 1});
+  @override
+  State<MemberScreen> createState() => _MemberState();
+}
+
+class _MemberState extends State<MemberScreen> {
+  late int i = widget.initial.clamp(0, members.length - 1);
+  @override
+  Widget build(BuildContext context) {
+    final m = members[i];
+    return Screen(
+      title: 'Member',
+      body: Column(children: [
+        Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          for (var k = 1; k < members.length; k++)
+            GestureDetector(
+              onTap: () => setState(() => i = k),
+              child: Container(
+                margin: const EdgeInsets.symmetric(horizontal: 6),
+                padding: const EdgeInsets.all(3),
+                decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: i == k ? C.primary : Colors.transparent, width: 2)),
+                child: CircleAvatar(radius: 18, backgroundColor: tileFor(k), child: Text(members[k].initials, style: ts(11, w: FontWeight.w600))),
+              ),
+            ),
+        ]),
+        gap20,
+        CircleAvatar(radius: 44, backgroundColor: tileFor(i), child: Text(m.initials, style: ts(26, w: FontWeight.w600))),
+        gap12,
+        Text(m.name, style: ts(20, w: FontWeight.w600, color: _fg())),
+        Text(m.role, style: ts(13, color: C.grey)),
+        gap20,
+        Row(children: [
+          for (final s in [['Tasks', m.tasks], ['Projects', m.projects], ['Files', m.files]]) ...[
+            Expanded(child: Card2(padding: const EdgeInsets.symmetric(vertical: 14), child: Column(children: [Text('${s[1]}', style: ts(20, w: FontWeight.w600, color: C.primary)), Text(s[0] as String, style: ts(11, color: C.grey))]))),
+            if (s[0] != 'Files') const SizedBox(width: 10),
+          ],
+        ]),
+        gap16,
+        Card2(child: Row(children: [const Icon(Icons.mail_rounded, color: C.icon), const SizedBox(width: 12), Expanded(child: Text(m.email, style: ts(13, color: _fg())))])),
+        gap20,
+        PrimaryBtn('Message', onTap: () => go(context, '/chat')),
+      ]),
+    );
+  }
+}
+
+class InviteScreen extends StatefulWidget {
+  const InviteScreen({super.key});
+  @override
+  State<InviteScreen> createState() => _InviteState();
+}
+
+class _InviteState extends State<InviteScreen> {
+  final email = TextEditingController();
+  String role = 'Member';
+  String? error;
+  bool sent = false;
+  String sentTo = '';
+  @override
+  Widget build(BuildContext context) {
+    if (sent) {
+      return Screen(
+        title: 'Invite teammate',
+        body: Column(children: [
+          OkBanner('Invitation sent to $sentTo.'),
+          gap20,
+          PrimaryBtn('Invite another', secondary: true, onTap: () => setState(() { sent = false; email.clear(); })),
+          gap12,
+          PrimaryBtn('Done', onTap: () => Navigator.of(context).pop()),
+        ]),
+      );
+    }
+    return Screen(
+      title: 'Invite teammate',
+      body: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Field('Email address', email, hint: 'name@company.com', keyboard: TextInputType.emailAddress),
+        gap16,
+        Text('Role', style: ts(13, w: FontWeight.w500, color: C.text2)),
+        gap8,
+        Chips(const ['Member', 'Admin', 'Viewer'], role, (v) => setState(() => role = v)),
+        gap16,
+        if (error != null) ...[ErrorBanner(error!), gap16],
+        PrimaryBtn('Send invitation', onTap: () {
+          final e = email.text.trim();
+          if (e.isEmpty) {
+            setState(() => error = 'Enter an email address.');
+          } else if (!_emailRe.hasMatch(e)) {
+            setState(() => error = 'Enter a valid email address.');
+          } else {
+            setState(() { error = null; sent = true; sentTo = e; });
+          }
+        }),
+      ]),
+    );
+  }
+}
+
+class ChatScreen extends StatefulWidget {
+  const ChatScreen({super.key});
+  @override
+  State<ChatScreen> createState() => _ChatState();
+}
+
+class _ChatState extends State<ChatScreen> {
+  final ctl = TextEditingController();
+  void _send() {
+    final t = ctl.text.trim();
+    if (t.isEmpty) return;
+    final n = TimeOfDay.now();
+    store.update(() => store.chat.add({'who': 'You', 'text': t, 'time': n.format(context)}));
+    ctl.clear();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: store,
+      builder: (context, _) => Screen(
+        title: 'Team chat',
+        bottom: Row(children: [
+          Expanded(child: TextField(controller: ctl, onSubmitted: (_) => _send(), style: ts(14), decoration: InputDecoration(hintText: 'Message the team', filled: true, fillColor: Colors.white, contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12), border: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: const BorderSide(color: C.border))))),
+          const SizedBox(width: 8),
+          IconButton.filled(tooltip: 'Send', style: IconButton.styleFrom(backgroundColor: C.primary), onPressed: _send, icon: const Icon(Icons.send_rounded, color: Colors.white)),
+        ]),
+        body: Column(children: [
+          for (final c in store.chat)
+            Align(
+              alignment: c['who'] == 'You' ? Alignment.centerRight : Alignment.centerLeft,
+              child: Container(
+                constraints: const BoxConstraints(maxWidth: 270),
+                margin: const EdgeInsets.only(bottom: 10),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                decoration: BoxDecoration(color: c['who'] == 'You' ? C.primary : Colors.white, borderRadius: BorderRadius.circular(18)),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  if (c['who'] != 'You') Text(c['who']!, style: ts(11, w: FontWeight.w600, color: C.primary)),
+                  Text(c['text']!, style: ts(13, color: c['who'] == 'You' ? Colors.white : C.text, h: 1.4)),
+                  const SizedBox(height: 2),
+                  Text(c['time'] ?? '', style: ts(10, color: c['who'] == 'You' ? Colors.white70 : C.grey)),
+                ]),
+              ),
+            ),
+        ]),
+      ),
+    );
+  }
+}

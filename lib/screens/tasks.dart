@@ -1,0 +1,440 @@
+import 'package:flutter/material.dart';
+import '../main.dart';
+import '../store.dart';
+import '../theme.dart';
+import '../widgets/common.dart';
+
+const _statuses = ['To-do', 'In Progress', 'Done'];
+const _statusLabel = {'To-do': 'To-do', 'In Progress': 'In Progress', 'Done': 'Completed'};
+const _times = ['09:00 AM', '10:00 AM', '11:00 AM', '12:00 PM', '01:00 PM', '03:00 PM', '05:00 PM', '07:00 PM', '09:00 PM'];
+const _dates = ['2022-05-23', '2022-05-24', '2022-05-25', '2022-05-26', '2022-05-27'];
+String _dateLabel(String d) => '${d.substring(8)} May, 2022';
+
+Color _fg() => store.themeMode == 'Dark' ? Colors.white : C.text;
+
+class TodayScreen extends StatefulWidget {
+  const TodayScreen({super.key});
+  @override
+  State<TodayScreen> createState() => _TodayState();
+}
+
+class _TodayState extends State<TodayScreen> {
+  String day = '2022-05-25';
+  String filter = 'All';
+  static const wk = {'23': 'Fri', '24': 'Sat', '25': 'Sun', '26': 'Mon', '27': 'Tue'};
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: store,
+      builder: (context, _) {
+        final list = store.tasks.where((t) => t.date == day && (filter == 'All' || t.status == filter)).toList();
+        return Screen(
+          title: "Today's Tasks",
+          back: false,
+          nav: const AppNav(1),
+          trailing: IconButton(tooltip: 'Notifications', icon: Icon(Icons.notifications_rounded, color: _fg()), onPressed: () => go(context, '/notifications')),
+          body: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Text('May 2022', style: ts(13, w: FontWeight.w600, color: _fg())),
+              const Spacer(),
+              SmallLink('Month view', () => go(context, '/calendar')),
+            ]),
+            gap12,
+            SizedBox(
+              height: 78,
+              child: ListView(scrollDirection: Axis.horizontal, children: [
+                for (final d in _dates)
+                  GestureDetector(
+                    onTap: () => setState(() => day = d),
+                    child: Container(
+                      width: 64,
+                      margin: const EdgeInsets.only(right: 12),
+                      decoration: BoxDecoration(color: d == day ? C.primary : Colors.white, borderRadius: BorderRadius.circular(16), boxShadow: softShadow()),
+                      child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                        Text('May', style: ts(11, color: d == day ? Colors.white : C.text)),
+                        Text(d.substring(8), style: ts(20, w: FontWeight.w600, color: d == day ? Colors.white : C.text)),
+                        Text(wk[d.substring(8)]!, style: ts(11, color: d == day ? Colors.white : C.text)),
+                      ]),
+                    ),
+                  ),
+              ]),
+            ),
+            gap16,
+            Chips(const ['All', 'To-do', 'In Progress', 'Done'], filter, (v) => setState(() => filter = v), labels: const {'Done': 'Completed'}),
+            gap16,
+            if (list.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 36),
+                child: Center(
+                  child: Column(children: [
+                    Text('No tasks here yet.', style: ts(13, color: C.grey)),
+                    TextButton(onPressed: () => go(context, '/empty'), child: Text('Add a task', style: ts(12, w: FontWeight.w500, color: C.dark))),
+                  ]),
+                ),
+              ),
+            for (final t in list) ...[
+              Card2(
+                onTap: () => go(context, '/task', args: t.id),
+                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(store.projectById(t.projectId)?.name ?? '', style: ts(12, color: C.grey)),
+                      const SizedBox(height: 5),
+                      Text(t.title, style: ts(15, w: FontWeight.w500, color: _fg())),
+                      const SizedBox(height: 9),
+                      Row(children: [const Icon(Icons.access_time_filled_rounded, size: 13, color: Color(0xFF5ED0D8)), const SizedBox(width: 6), Text(t.time, style: ts(12, color: const Color(0xFF0B7F89)))]),
+                    ]),
+                  ),
+                  statusBadge(t.status),
+                ]),
+              ),
+              gap12,
+            ],
+          ]),
+        );
+      },
+    );
+  }
+}
+
+class CalendarScreen extends StatefulWidget {
+  const CalendarScreen({super.key});
+  @override
+  State<CalendarScreen> createState() => _CalendarState();
+}
+
+class _CalendarState extends State<CalendarScreen> {
+  int vy = 2022, vm = 5;
+  int sy = 2022, sm = 5, sd = 25;
+  static const names = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+  String _key(int y, int m, int d) => '$y-${m.toString().padLeft(2, '0')}-${d.toString().padLeft(2, '0')}';
+
+  @override
+  Widget build(BuildContext context) {
+    final first = DateTime(vy, vm, 1).weekday % 7; // Sunday = 0
+    final count = DateTime(vy, vm + 1, 0).day;
+    final sel = _key(sy, sm, sd);
+    final dayTasks = store.tasks.where((t) => t.date == sel).toList();
+    return ListenableBuilder(
+      listenable: store,
+      builder: (context, _) => Screen(
+        title: 'Calendar',
+        body: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+            _arrow(Icons.chevron_left_rounded, () => setState(() { vm--; if (vm < 1) { vm = 12; vy--; } })),
+            Text('${names[vm - 1]} $vy', style: ts(17, w: FontWeight.w600, color: _fg())),
+            _arrow(Icons.chevron_right_rounded, () => setState(() { vm++; if (vm > 12) { vm = 1; vy++; } })),
+          ]),
+          gap16,
+          Card2(
+            padding: const EdgeInsets.fromLTRB(8, 12, 8, 10),
+            child: Column(children: [
+              Row(children: [for (final d in ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']) Expanded(child: Center(child: Text(d, style: ts(11, color: C.grey))))]),
+              const SizedBox(height: 6),
+              for (var r = 0; r < 6; r++)
+                Row(children: [
+                  for (var c = 0; c < 7; c++) _cell(r * 7 + c - first + 1, count),
+                ]),
+            ]),
+          ),
+          SectionTitle('$sd ${names[sm - 1]}', trailing: SmallLink('+ Add task', () => go(context, '/add-task'))),
+          if (dayTasks.isEmpty) Padding(padding: const EdgeInsets.symmetric(vertical: 20), child: Center(child: Text('Nothing scheduled for this day.', style: ts(13, color: C.grey)))),
+          for (final t in dayTasks) ...[
+            Card2(
+              onTap: () => go(context, '/task', args: t.id),
+              child: Row(children: [
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(t.title, style: ts(14, w: FontWeight.w500, color: _fg())),
+                    const SizedBox(height: 4),
+                    Text(t.time, style: ts(11, color: const Color(0xFF0B7F89))),
+                  ]),
+                ),
+                statusBadge(t.status),
+              ]),
+            ),
+            gap12,
+          ],
+        ]),
+      ),
+    );
+  }
+
+  Widget _arrow(IconData i, VoidCallback f) => Material(
+        color: C.light,
+        borderRadius: BorderRadius.circular(14),
+        child: InkWell(borderRadius: BorderRadius.circular(14), onTap: f, child: SizedBox(width: 44, height: 44, child: Icon(i, color: C.dark))),
+      );
+
+  Widget _cell(int dayNum, int count) {
+    final inMonth = dayNum >= 1 && dayNum <= count;
+    final selected = inMonth && sy == vy && sm == vm && sd == dayNum;
+    final has = inMonth && store.tasks.any((t) => t.date == _key(vy, vm, dayNum));
+    return Expanded(
+      child: GestureDetector(
+        onTap: inMonth ? () => setState(() { sy = vy; sm = vm; sd = dayNum; }) : null,
+        child: Container(
+          height: 40,
+          margin: const EdgeInsets.symmetric(vertical: 1, horizontal: 2),
+          decoration: BoxDecoration(color: selected ? C.primary : Colors.transparent, borderRadius: BorderRadius.circular(12)),
+          child: Stack(alignment: Alignment.center, children: [
+            Text(inMonth ? '$dayNum' : '', style: ts(13, w: FontWeight.w500, color: selected ? Colors.white : C.text)),
+            if (has) Positioned(bottom: 5, child: Container(width: 4, height: 4, decoration: BoxDecoration(color: selected ? Colors.white : C.icon, shape: BoxShape.circle))),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+class TaskDetailsScreen extends StatelessWidget {
+  final String taskId;
+  const TaskDetailsScreen({super.key, required this.taskId});
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: store,
+      builder: (context, _) {
+        final matches = store.tasks.where((e) => e.id == taskId);
+        if (matches.isEmpty) return const Screen(title: 'Task details', body: Text('This task no longer exists.'));
+        final t = matches.first;
+        final done = t.subs.where((s) => s['d'] == true).length;
+        return Screen(
+          title: 'Task details',
+          trailing: TextButton(onPressed: () => go(context, '/edit-task', args: t.id), child: Text('Edit', style: ts(13, w: FontWeight.w600, color: C.dark))),
+          bottom: Row(children: [
+            Expanded(child: PrimaryBtn('Project', secondary: true, onTap: () => go(context, '/project', args: t.projectId))),
+            const SizedBox(width: 12),
+            Expanded(
+              flex: 2,
+              child: PrimaryBtn(t.status == 'Done' ? 'Completed' : 'Mark all complete', onTap: () {
+                store.update(() {
+                  for (final s in t.subs) { s['d'] = true; }
+                  t.status = 'Done';
+                });
+              }),
+            ),
+          ]),
+          body: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Card2(
+              padding: const EdgeInsets.all(18),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(store.projectById(t.projectId)?.name ?? '', style: ts(12, color: C.grey)),
+                const SizedBox(height: 6),
+                Text(t.title, style: ts(20, w: FontWeight.w600, color: _fg())),
+                gap12,
+                Row(children: [statusBadge(t.status), const SizedBox(width: 8), const Badge2('Today', Color(0xFFDDF7F8), C.okFg)]),
+                gap16,
+                Row(children: [
+                  Expanded(child: _kv('Time', t.time)),
+                  Expanded(child: _kv('Due', _dateLabel(t.date))),
+                ]),
+              ]),
+            ),
+            SectionTitle('Description'),
+            Text(t.description.isEmpty ? 'No description.' : t.description, style: ts(13, color: C.text2, h: 1.6)),
+            SectionTitle('Subtasks ${t.subs.isEmpty ? '' : '($done/${t.subs.length})'}'),
+            if (t.subs.isEmpty) Text('No subtasks yet.', style: ts(13, color: C.grey)),
+            for (var i = 0; i < t.subs.length; i++) ...[
+              Card2(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                onTap: () => store.update(() {
+                  t.subs[i]['d'] = !(t.subs[i]['d'] == true);
+                  final all = t.subs.every((s) => s['d'] == true);
+                  final any = t.subs.any((s) => s['d'] == true);
+                  t.status = all ? 'Done' : any ? 'In Progress' : 'To-do';
+                }),
+                child: Row(children: [
+                  Container(
+                    width: 22, height: 22,
+                    decoration: BoxDecoration(color: t.subs[i]['d'] == true ? C.primary : Colors.white, border: Border.all(color: C.primary, width: 2), borderRadius: BorderRadius.circular(7)),
+                    child: t.subs[i]['d'] == true ? const Icon(Icons.check_rounded, size: 14, color: Colors.white) : null,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(child: Padding(padding: const EdgeInsets.symmetric(vertical: 14), child: Text(t.subs[i]['t'] as String, style: ts(13, color: _fg()).copyWith(decoration: t.subs[i]['d'] == true ? TextDecoration.lineThrough : null)))),
+                ]),
+              ),
+              gap8,
+            ],
+          ]),
+        );
+      },
+    );
+  }
+
+  Widget _kv(String k, String v) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(k, style: ts(11, color: C.grey)),
+        Text(v, style: ts(14, w: FontWeight.w500, color: _fg())),
+      ]);
+}
+
+class EditTaskScreen extends StatefulWidget {
+  final String taskId;
+  const EditTaskScreen({super.key, required this.taskId});
+  @override
+  State<EditTaskScreen> createState() => _EditTaskState();
+}
+
+class _EditTaskState extends State<EditTaskScreen> {
+  late Task t;
+  final title = TextEditingController();
+  final desc = TextEditingController();
+  late String project, date, time, status;
+  String? error;
+
+  @override
+  void initState() {
+    super.initState();
+    t = store.tasks.firstWhere((e) => e.id == widget.taskId);
+    title.text = t.title;
+    desc.text = t.description;
+    project = t.projectId;
+    date = _dates.contains(t.date) ? t.date : _dates[2];
+    time = _times.contains(t.time) ? t.time : _times.first;
+    status = t.status;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Screen(
+      title: 'Edit task',
+      body: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Field('Task title', title),
+        gap16,
+        Field('Description', desc, lines: 3),
+        gap16,
+        DropField<String>('Project', project, {for (final p in store.projects) p.id: p.name}, (v) => setState(() => project = v)),
+        gap16,
+        Row(children: [
+          Expanded(child: DropField<String>('Date', date, {for (final d in _dates) d: _dateLabel(d)}, (v) => setState(() => date = v))),
+          const SizedBox(width: 12),
+          Expanded(child: DropField<String>('Time', time, {for (final x in _times) x: x}, (v) => setState(() => time = v))),
+        ]),
+        gap16,
+        Text('Status', style: ts(13, w: FontWeight.w500, color: C.text2)),
+        gap8,
+        Chips(_statuses, status, (v) => setState(() => status = v), labels: _statusLabel),
+        gap20,
+        if (error != null) ...[ErrorBanner(error!), gap12],
+        PrimaryBtn('Save changes', onTap: () {
+          if (title.text.trim().isEmpty) {
+            setState(() => error = 'Task title cannot be empty.');
+            return;
+          }
+          store.update(() {
+            t.title = title.text.trim();
+            t.description = desc.text.trim();
+            t.projectId = project;
+            t.date = date;
+            t.time = time;
+            t.status = status;
+          });
+          Navigator.of(context).pop();
+        }),
+        gap12,
+        PrimaryBtn('Delete task', danger: true, onTap: () async {
+          final ok = await confirmDialog(context, 'Delete this task?', 'This removes it from the project for everyone.', 'Delete');
+          if (ok && context.mounted) {
+            store.update(() => store.tasks.removeWhere((e) => e.id == t.id));
+            Navigator.of(context).pushNamedAndRemoveUntil('/today', (r) => r.settings.name == '/home');
+          }
+        }),
+      ]),
+    );
+  }
+}
+
+class AddTaskScreen extends StatefulWidget {
+  final String? projectId;
+  const AddTaskScreen({super.key, this.projectId});
+  @override
+  State<AddTaskScreen> createState() => _AddTaskState();
+}
+
+class _AddTaskState extends State<AddTaskScreen> {
+  final name = TextEditingController();
+  final desc = TextEditingController();
+  late String project;
+  String date = '2022-05-25', start = '03:00 PM', status = 'To-do';
+  String? error;
+
+  @override
+  void initState() {
+    super.initState();
+    project = widget.projectId ?? store.projects.first.id;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Screen(
+      title: 'Add Task',
+      bottom: PrimaryBtn('Add Task', onTap: () {
+        if (name.text.trim().isEmpty) {
+          setState(() => error = 'Enter a task name before adding it.');
+          return;
+        }
+        final t = Task(store.newId('t'), project, name.text.trim(), date, start, status, description: desc.text.trim());
+        store.update(() {
+          store.tasks.add(t);
+          store.activity.insert(0, {'who': store.user['name']!, 'what': 'added the task ${t.title}', 'when': 'Just now'});
+        });
+        Navigator.of(context).pushReplacementNamed('/success', arguments: project);
+      }),
+      body: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        DropField<String>('Project', project, {for (final p in store.projects) p.id: p.name}, (v) => setState(() => project = v)),
+        gap16,
+        Field('Task Name', name, hint: 'Define User Flows'),
+        gap16,
+        if (error != null) ...[ErrorBanner(error!), gap16],
+        Field('Description (optional)', desc, lines: 3),
+        gap16,
+        Row(children: [
+          Expanded(child: DropField<String>('Date', date, {for (final d in _dates) d: _dateLabel(d)}, (v) => setState(() => date = v))),
+          const SizedBox(width: 12),
+          Expanded(child: DropField<String>('Start Time', start, {for (final x in _times) x: x}, (v) => setState(() => start = v))),
+        ]),
+        gap16,
+        Text('Status', style: ts(13, w: FontWeight.w500, color: C.text2)),
+        gap8,
+        Chips(_statuses, status, (v) => setState(() => status = v), labels: _statusLabel),
+      ]),
+    );
+  }
+}
+
+/// A labelled dropdown styled like the text fields.
+class DropField<T> extends StatelessWidget {
+  final String label;
+  final T value;
+  final Map<T, String> items;
+  final ValueChanged<T> onChanged;
+  const DropField(this.label, this.value, this.items, this.onChanged, {super.key});
+  @override
+  Widget build(BuildContext context) {
+    final dark = store.themeMode == 'Dark';
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(label, style: ts(13, w: FontWeight.w500, color: dark ? Colors.white70 : C.text2)),
+      const SizedBox(height: 6),
+      Container(
+        height: 52,
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        decoration: BoxDecoration(color: dark ? const Color(0xFF16302F) : Colors.white, border: Border.all(color: C.border), borderRadius: BorderRadius.circular(14)),
+        child: DropdownButtonHideUnderline(
+          child: DropdownButton<T>(
+            value: items.containsKey(value) ? value : null,
+            isExpanded: true,
+            icon: const Icon(Icons.keyboard_arrow_down_rounded, color: C.grey),
+            dropdownColor: dark ? const Color(0xFF16302F) : Colors.white,
+            style: ts(14, color: dark ? Colors.white : C.text),
+            items: [for (final e in items.entries) DropdownMenuItem<T>(value: e.key, child: Text(e.value, overflow: TextOverflow.ellipsis))],
+            onChanged: (v) {
+              if (v != null) onChanged(v);
+            },
+          ),
+        ),
+      ),
+    ]);
+  }
+}
