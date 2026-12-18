@@ -33,6 +33,8 @@ class WelcomeScreen extends StatelessWidget {
             textAlign: TextAlign.center, style: ts(13, color: C.grey, h: 1.5)),
         const Spacer(),
         PrimaryBtn("Let's Start", onTap: () => go(context, '/onboarding')),
+        gap16,
+        Text('KnowMe Sols', style: ts(12, w: FontWeight.w500, color: C.grey)),
       ]),
     );
   }
