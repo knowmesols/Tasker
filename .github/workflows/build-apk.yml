@@ -19,7 +19,7 @@ jobs:
           channel: stable
           cache: true
       - name: Generate Android scaffold
-        run: flutter create . --platforms=android --org com.tasker --project-name tasker && rm -rf test
+        run: flutter create . --platforms=android --org com.knowmesols --project-name tasker && rm -rf test
       - name: Disable Android lint (plugin lint crash)
         run: |
           if [ -f android/build.gradle.kts ]; then
