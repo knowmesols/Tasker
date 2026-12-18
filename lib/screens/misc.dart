@@ -11,7 +11,7 @@ final _emailRe = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
 void _openNotice(BuildContext c, Notice n) {
   switch (n.route) {
     case 'today': go(c, '/today'); break;
-    case 'project': go(c, '/project', args: store.projects.first.id); break;
+    case 'project': store.projects.isEmpty ? go(c, '/home') : go(c, '/project', args: store.projects.first.id); break;
     case 'team': go(c, '/team'); break;
     case 'files': go(c, '/files'); break;
     default: go(c, '/home');
@@ -179,7 +179,7 @@ class SettingsScreen extends StatelessWidget {
           PrimaryBtn('Log out', danger: true, onTap: () async {
             final ok = await confirmDialog(context, 'Log out?', 'You can log back in any time.', 'Log out');
             if (ok && context.mounted) {
-              store.update(() => store.loggedIn = false);
+              store.logout();
               Navigator.of(context).pushNamedAndRemoveUntil('/login', (r) => false);
             }
           }),
@@ -214,11 +214,7 @@ class _EditProfileState extends State<EditProfileScreen> {
         PrimaryBtn('Save changes', onTap: () {
           if (name.text.trim().isEmpty) { setState(() => error = 'Name cannot be empty.'); return; }
           if (!_emailRe.hasMatch(email.text.trim())) { setState(() => error = 'Enter a valid email address.'); return; }
-          store.update(() {
-            store.user['name'] = name.text.trim();
-            store.user['email'] = email.text.trim();
-            store.user['role'] = role.text.trim();
-          });
+          store.updateProfile(name.text.trim(), email.text.trim(), role.text.trim());
           Navigator.of(context).pop();
           toast(context, 'Profile saved');
         }),

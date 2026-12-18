@@ -2,6 +2,11 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+String isoDate(DateTime d) => '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+String todayIso() => isoDate(DateTime.now());
+const monthNames = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const weekdayShort = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
 class Project {
   String id, name, group, description, start, end;
   Project(this.id, this.name, this.group, this.description, this.start, this.end);
@@ -29,17 +34,19 @@ class Task {
 
 class FileItem {
   String id, name, type, owner, projectId, size;
+  String path;
   Map<String, String> shared; // member name -> 'view' | 'edit'
   List<Map<String, String>> comments;
   FileItem(this.id, this.name, this.type, this.owner, this.projectId, this.size,
-      {Map<String, String>? shared, List<Map<String, String>>? comments})
+      {Map<String, String>? shared, List<Map<String, String>>? comments, this.path = ''})
       : shared = shared ?? {}, comments = comments ?? [];
   Map<String, dynamic> toJson() => {
         'id': id, 'name': name, 'type': type, 'owner': owner, 'projectId': projectId,
-        'size': size, 'shared': shared, 'comments': comments,
+        'size': size, 'path': path, 'shared': shared, 'comments': comments,
       };
   factory FileItem.fromJson(Map<String, dynamic> j) => FileItem(
         j['id'], j['name'], j['type'], j['owner'], j['projectId'], j['size'],
+        path: j['path'] ?? '',
         shared: Map<String, String>.from(j['shared'] ?? {}),
         comments: (j['comments'] as List? ?? []).map((e) => Map<String, String>.from(e)).toList(),
       );
@@ -49,6 +56,8 @@ class Member {
   final String name, role, email;
   final int tasks, projects, files;
   const Member(this.name, this.role, this.email, this.tasks, this.projects, this.files);
+  Map<String, dynamic> toJson() => {'n': name, 'r': role, 'e': email, 't': tasks, 'p': projects, 'f': files};
+  factory Member.fromJson(Map<String, dynamic> j) => Member(j['n'], j['r'], j['e'], j['t'] ?? 0, j['p'] ?? 0, j['f'] ?? 0);
   String get initials => name.split(' ').map((p) => p[0]).take(2).join();
 }
 
@@ -61,7 +70,7 @@ class Notice {
       Notice(j['id'], j['text'], j['sub'], j['route'], read: j['read'] ?? false);
 }
 
-const members = [
+const demoMembers = [
   Member('Livia Vaccaro', 'Product Designer', 'livia.vaccaro@example.com', 12, 4, 6),
   Member('Sara Khan', 'UX Researcher', 'sara.khan@example.com', 9, 3, 5),
   Member('Omar Siddiqui', 'Frontend Developer', 'omar.siddiqui@example.com', 14, 2, 2),
@@ -78,29 +87,50 @@ class AppStore extends ChangeNotifier {
   List<Map<String, String>> activity = [];
   Map<String, dynamic> settings = {};
   Map<String, String> user = {};
+  List<Member> team = [];
+  Map<String, Map<String, String>> accounts = {};
+  String current = '';
   bool loggedIn = false;
   bool onboarded = false;
   String themeMode = 'Light';
   String language = 'English';
   int _seq = 100;
 
+  static const _defaultSettings = {'reminders': true, 'summary': true, 'team': false, 'push': true, 'email': false, 'comments': true, 'online': true, 'read': true, 'find': false, 'perm': 'view'};
+
   Future<void> load() async {
     _p = await SharedPreferences.getInstance();
-    final raw = _p.getString('tasker_v1');
-    if (raw == null) {
-      _seed();
-      await _save();
-    } else {
-      try {
-        _read(jsonDecode(raw));
-      } catch (_) {
-        _seed();
+    try {
+      final raw = _p.getString('tasker_v2');
+      if (raw != null) {
+        final g = jsonDecode(raw) as Map<String, dynamic>;
+        onboarded = g['onboarded'] ?? false;
+        themeMode = g['themeMode'] ?? 'Light';
+        language = g['language'] ?? 'English';
+        current = g['current'] ?? '';
+        loggedIn = g['loggedIn'] ?? false;
+        accounts = {
+          for (final e in (g['accounts'] as Map<String, dynamic>).entries) e.key: Map<String, String>.from(e.value)
+        };
       }
+    } catch (_) {}
+    if (accounts.isEmpty) {
+      accounts = {
+        'livia.vaccaro@example.com': {'name': 'Livia Vaccaro', 'email': 'livia.vaccaro@example.com', 'role': 'Product Designer', 'password': 'password123'}
+      };
+      current = '';
+      loggedIn = false;
     }
+    if (loggedIn && accounts.containsKey(current)) {
+      _loadWorkspace(current);
+    } else {
+      loggedIn = false;
+    }
+    await _save();
   }
 
   void _seed() {
-    user = {'name': 'Livia Vaccaro', 'email': 'livia.vaccaro@example.com', 'role': 'Product Designer', 'password': 'password123'};
+    team = List<Member>.from(demoMembers);
     projects = [
       Project('p1', 'Grocery shopping app design', 'Work',
           'This application is designed for super shops. By using this application they can enlist all their products in one place and can deliver.', '01 May, 2022', '30 June, 2022'),
@@ -123,6 +153,11 @@ class AppStore extends ChangeNotifier {
       Task('t7', 'p1', 'Usability Testing', '2022-05-26', '11:00 AM', 'To-do'),
       Task('t8', 'p1', 'Handoff to Developers', '2022-05-27', '04:00 PM', 'To-do'),
     ];
+    final now = DateTime.now();
+    for (final t in tasks) {
+      final off = int.parse(t.date.substring(8)) - 25;
+      t.date = isoDate(DateTime(now.year, now.month, now.day + off));
+    }
     files = [
       FileItem('f1', 'Wireframes v2.fig', 'FIG', 'Livia Vaccaro', 'p2', '14 MB',
           shared: {'Sara Khan': 'edit', 'Omar Siddiqui': 'view'},
@@ -155,44 +190,125 @@ class AppStore extends ChangeNotifier {
       {'who': 'Hina Malik', 'what': 'created this project', 'when': '1 May'},
     ];
     settings = {'reminders': true, 'summary': true, 'team': false, 'push': true, 'email': false, 'comments': true, 'online': true, 'read': true, 'find': false, 'perm': 'view'};
-    loggedIn = false;
-    onboarded = false;
-    themeMode = 'Light';
-    language = 'English';
   }
 
-  void _read(Map<String, dynamic> j) {
-    user = Map<String, String>.from(j['user']);
-    projects = (j['projects'] as List).map((e) => Project.fromJson(e)).toList();
-    tasks = (j['tasks'] as List).map((e) => Task.fromJson(e)).toList();
-    files = (j['files'] as List).map((e) => FileItem.fromJson(e)).toList();
-    notices = (j['notices'] as List).map((e) => Notice.fromJson(e)).toList();
-    chat = (j['chat'] as List).map((e) => Map<String, String>.from(e)).toList();
-    activity = (j['activity'] as List).map((e) => Map<String, String>.from(e)).toList();
-    settings = Map<String, dynamic>.from(j['settings']);
-    loggedIn = j['loggedIn'] ?? false;
-    onboarded = j['onboarded'] ?? false;
-    themeMode = j['themeMode'] ?? 'Light';
-    language = j['language'] ?? 'English';
+  void _loadWorkspace(String email) {
+    user = Map<String, String>.from(accounts[email]!);
+    current = email;
+    final raw = _p.getString('ws_$email');
+    if (raw != null) {
+      try {
+        final j = jsonDecode(raw) as Map<String, dynamic>;
+        projects = (j['projects'] as List).map((e) => Project.fromJson(e)).toList();
+        tasks = (j['tasks'] as List).map((e) => Task.fromJson(e)).toList();
+        files = (j['files'] as List).map((e) => FileItem.fromJson(e)).toList();
+        notices = (j['notices'] as List).map((e) => Notice.fromJson(e)).toList();
+        chat = (j['chat'] as List).map((e) => Map<String, String>.from(e)).toList();
+        activity = (j['activity'] as List).map((e) => Map<String, String>.from(e)).toList();
+        team = (j['team'] as List).map((e) => Member.fromJson(e)).toList();
+        settings = Map<String, dynamic>.from(j['settings']);
+        return;
+      } catch (_) {}
+    }
+    if (email == 'livia.vaccaro@example.com') {
+      _seed();
+    } else {
+      _emptyWorkspace();
+    }
+    user = Map<String, String>.from(accounts[email]!);
+  }
+
+  void _emptyWorkspace() {
+    projects = []; tasks = []; files = []; notices = []; chat = []; activity = [];
+    settings = Map<String, dynamic>.from(_defaultSettings);
+    team = [Member(user['name'] ?? '', user['role'] ?? 'Team member', user['email'] ?? '', 0, 0, 0)];
+  }
+
+  /// Returns an error message, or null on success.
+  String? register(String name, String email, String password, {String role = 'Team member'}) {
+    final k = email.trim().toLowerCase();
+    if (accounts.containsKey(k)) return 'That email already has an account. Try logging in instead.';
+    accounts[k] = {'name': name.trim(), 'email': email.trim(), 'role': role, 'password': password};
+    user = Map<String, String>.from(accounts[k]!);
+    current = k;
+    _emptyWorkspace();
+    loggedIn = true;
+    _save();
+    notifyListeners();
+    return null;
+  }
+
+  /// Returns an error message, or null on success.
+  String? login(String email, String password) {
+    final k = email.trim().toLowerCase();
+    final a = accounts[k];
+    if (a == null) return 'No account found for that email. Sign up first.';
+    if (a['password'] != password) return 'Incorrect password.';
+    _enter(k);
+    return null;
+  }
+
+  void _enter(String k) {
+    _loadWorkspace(k);
+    loggedIn = true;
+    _save();
+    notifyListeners();
+  }
+
+  /// Sign in (or create the account) for a Google/Microsoft email.
+  void socialSignIn(String name, String email) {
+    final k = email.trim().toLowerCase();
+    accounts.putIfAbsent(k, () => {'name': name.trim(), 'email': email.trim(), 'role': 'Team member', 'password': ''});
+    _enter(k);
+  }
+
+  void logout() {
+    _save();
+    loggedIn = false;
+    _save();
+    notifyListeners();
+  }
+
+  void updateProfile(String name, String email, String role) {
+    final oldName = user['name'] ?? '';
+    final oldKey = current;
+    final newKey = email.trim().toLowerCase();
+    final pw = accounts[oldKey]?['password'] ?? '';
+    if (newKey != oldKey) {
+      final raw = _p.getString('ws_$oldKey');
+      if (raw != null) _p.setString('ws_$newKey', raw);
+      _p.remove('ws_$oldKey');
+      accounts.remove(oldKey);
+      current = newKey;
+    }
+    accounts[newKey] = {'name': name, 'email': email.trim(), 'role': role, 'password': pw};
+    user = Map<String, String>.from(accounts[newKey]!);
+    if (oldName != name) {
+      for (final f in files) {
+        if (f.owner == oldName) f.owner = name;
+      }
+    }
+    if (team.isNotEmpty) team[0] = Member(name, role, email.trim(), team[0].tasks, team[0].projects, team[0].files);
+    _save();
+    notifyListeners();
   }
 
   Future<void> _save() async {
-    await _p.setString(
-        'tasker_v1',
-        jsonEncode({
-          'user': user,
-          'projects': projects.map((e) => e.toJson()).toList(),
-          'tasks': tasks.map((e) => e.toJson()).toList(),
-          'files': files.map((e) => e.toJson()).toList(),
-          'notices': notices.map((e) => e.toJson()).toList(),
-          'chat': chat,
-          'activity': activity,
-          'settings': settings,
-          'loggedIn': loggedIn,
-          'onboarded': onboarded,
-          'themeMode': themeMode,
-          'language': language,
-        }));
+    await _p.setString('tasker_v2', jsonEncode({
+      'onboarded': onboarded, 'themeMode': themeMode, 'language': language,
+      'current': current, 'loggedIn': loggedIn, 'accounts': accounts,
+    }));
+    if (accounts.containsKey(current) && user.isNotEmpty) {
+      await _p.setString('ws_$current', jsonEncode({
+        'projects': projects.map((e) => e.toJson()).toList(),
+        'tasks': tasks.map((e) => e.toJson()).toList(),
+        'files': files.map((e) => e.toJson()).toList(),
+        'notices': notices.map((e) => e.toJson()).toList(),
+        'chat': chat, 'activity': activity,
+        'team': team.map((e) => e.toJson()).toList(),
+        'settings': settings,
+      }));
+    }
   }
 
   /// Apply a change, persist it and rebuild listeners.
@@ -219,8 +335,13 @@ class AppStore extends ChangeNotifier {
 
   bool setting(String key) => settings[key] == true;
   Future<void> resetAll() async {
-    _seed();
-    await _save();
+    await _p.clear();
+    accounts = {};
+    projects = []; tasks = []; files = []; notices = []; chat = []; activity = []; team = []; user = {};
+    current = '';
+    loggedIn = false;
+    onboarded = false;
+    await load();
     notifyListeners();
   }
 }

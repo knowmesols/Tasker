@@ -12,25 +12,29 @@ class TeamScreen extends StatelessWidget {
   const TeamScreen({super.key});
   @override
   Widget build(BuildContext context) {
+    return ListenableBuilder(listenable: store, builder: (context, _) => _body(context));
+  }
+
+  Widget _body(BuildContext context) {
     return Screen(
       title: 'Team',
       back: false,
       nav: const AppNav(3),
       trailing: IconButton(tooltip: 'Team chat', icon: Icon(Icons.chat_bubble_rounded, color: _fg()), onPressed: () => go(context, '/chat')),
       body: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        for (var i = 0; i < members.length; i++) ...[
+        for (var i = 0; i < store.team.length; i++) ...[
           Card2(
             onTap: () => go(context, '/member', args: i),
             child: Row(children: [
-              CircleAvatar(radius: 24, backgroundColor: tileFor(i), child: Text(members[i].initials, style: ts(14, w: FontWeight.w600))),
+              CircleAvatar(radius: 24, backgroundColor: tileFor(i), child: Text(store.team[i].initials, style: ts(14, w: FontWeight.w600))),
               const SizedBox(width: 14),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(i == 0 ? '${members[i].name} (You)' : members[i].name, style: ts(14, w: FontWeight.w600, color: _fg())),
-                  Text(members[i].role, style: ts(12, color: C.grey)),
+                  Text(i == 0 ? '${store.team[i].name} (You)' : store.team[i].name, style: ts(14, w: FontWeight.w600, color: _fg())),
+                  Text(store.team[i].role, style: ts(12, color: C.grey)),
                 ]),
               ),
-              Text('${members[i].tasks} tasks', style: ts(11, color: C.grey)),
+              Text('${store.team[i].tasks} tasks', style: ts(11, color: C.grey)),
             ]),
           ),
           gap12,
@@ -50,22 +54,26 @@ class MemberScreen extends StatefulWidget {
 }
 
 class _MemberState extends State<MemberScreen> {
-  late int i = widget.initial.clamp(0, members.length - 1);
+  late int i = widget.initial.clamp(0, store.team.length - 1);
   @override
   Widget build(BuildContext context) {
-    final m = members[i];
+    if (store.team.length < 2) {
+      return Screen(title: 'Member', body: Column(children: [Text('No teammates yet. Invite someone from the Team tab.', style: ts(13, color: C.grey)), gap16, PrimaryBtn('Invite teammate', onTap: () => Navigator.of(context).pushReplacementNamed('/invite'))]));
+    }
+    if (i < 1) i = 1;
+    final m = store.team[i];
     return Screen(
       title: 'Member',
       body: Column(children: [
         Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-          for (var k = 1; k < members.length; k++)
+          for (var k = 1; k < store.team.length; k++)
             GestureDetector(
               onTap: () => setState(() => i = k),
               child: Container(
                 margin: const EdgeInsets.symmetric(horizontal: 6),
                 padding: const EdgeInsets.all(3),
                 decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: i == k ? C.primary : Colors.transparent, width: 2)),
-                child: CircleAvatar(radius: 18, backgroundColor: tileFor(k), child: Text(members[k].initials, style: ts(11, w: FontWeight.w600))),
+                child: CircleAvatar(radius: 18, backgroundColor: tileFor(k), child: Text(store.team[k].initials, style: ts(11, w: FontWeight.w600))),
               ),
             ),
         ]),
@@ -133,6 +141,13 @@ class _InviteState extends State<InviteScreen> {
           } else if (!_emailRe.hasMatch(e)) {
             setState(() => error = 'Enter a valid email address.');
           } else {
+            final dup = store.team.any((m) => m.email.toLowerCase() == e.toLowerCase());
+            if (dup) {
+              setState(() => error = 'That person is already on your team.');
+              return;
+            }
+            final nm = e.split('@').first.replaceAll(RegExp(r'[._-]+'), ' ').split(' ').where((w) => w.isNotEmpty).map((w) => w[0].toUpperCase() + w.substring(1)).join(' ');
+            store.update(() => store.team.add(Member(nm.isEmpty ? e : nm, role, e, 0, 0, 0)));
             setState(() { error = null; sent = true; sentTo = e; });
           }
         }),

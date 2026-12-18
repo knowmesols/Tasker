@@ -7,10 +7,22 @@ import '../widgets/common.dart';
 const _statuses = ['To-do', 'In Progress', 'Done'];
 const _statusLabel = {'To-do': 'To-do', 'In Progress': 'In Progress', 'Done': 'Completed'};
 const _times = ['09:00 AM', '10:00 AM', '11:00 AM', '12:00 PM', '01:00 PM', '03:00 PM', '05:00 PM', '07:00 PM', '09:00 PM'];
-const _dates = ['2022-05-23', '2022-05-24', '2022-05-25', '2022-05-26', '2022-05-27'];
-String _dateLabel(String d) => '${d.substring(8)} May, 2022';
+List<String> get _dates {
+  final n = DateTime.now();
+  return [for (var i = -2; i < 12; i++) isoDate(DateTime(n.year, n.month, n.day + i))];
+}
+
+String _dateLabel(String d) {
+  final p = DateTime.tryParse(d);
+  return p == null ? d : '${p.day} ${monthNames[p.month - 1]}, ${p.year}';
+}
 
 Color _fg() => store.themeMode == 'Dark' ? Colors.white : C.text;
+
+String _monthLabel(String d) {
+  final p = DateTime.parse(d);
+  return '${monthNames[p.month - 1]} ${p.year}';
+}
 
 class TodayScreen extends StatefulWidget {
   const TodayScreen({super.key});
@@ -19,9 +31,9 @@ class TodayScreen extends StatefulWidget {
 }
 
 class _TodayState extends State<TodayScreen> {
-  String day = '2022-05-25';
+  String day = todayIso();
   String filter = 'All';
-  static const wk = {'23': 'Fri', '24': 'Sat', '25': 'Sun', '26': 'Mon', '27': 'Tue'};
+  final days = _dates.take(9).toList();
 
   @override
   Widget build(BuildContext context) {
@@ -36,7 +48,7 @@ class _TodayState extends State<TodayScreen> {
           trailing: IconButton(tooltip: 'Notifications', icon: Icon(Icons.notifications_rounded, color: _fg()), onPressed: () => go(context, '/notifications')),
           body: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
-              Text('May 2022', style: ts(13, w: FontWeight.w600, color: _fg())),
+              Text(_monthLabel(day), style: ts(13, w: FontWeight.w600, color: _fg())),
               const Spacer(),
               SmallLink('Month view', () => go(context, '/calendar')),
             ]),
@@ -44,7 +56,7 @@ class _TodayState extends State<TodayScreen> {
             SizedBox(
               height: 78,
               child: ListView(scrollDirection: Axis.horizontal, children: [
-                for (final d in _dates)
+                for (final d in days)
                   GestureDetector(
                     onTap: () => setState(() => day = d),
                     child: Container(
@@ -52,9 +64,9 @@ class _TodayState extends State<TodayScreen> {
                       margin: const EdgeInsets.only(right: 12),
                       decoration: BoxDecoration(color: d == day ? C.primary : Colors.white, borderRadius: BorderRadius.circular(16), boxShadow: softShadow()),
                       child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                        Text('May', style: ts(11, color: d == day ? Colors.white : C.text)),
-                        Text(d.substring(8), style: ts(20, w: FontWeight.w600, color: d == day ? Colors.white : C.text)),
-                        Text(wk[d.substring(8)]!, style: ts(11, color: d == day ? Colors.white : C.text)),
+                        Text(monthNames[DateTime.parse(d).month - 1].substring(0, 3), style: ts(11, color: d == day ? Colors.white : C.text)),
+                        Text('${DateTime.parse(d).day}', style: ts(20, w: FontWeight.w600, color: d == day ? Colors.white : C.text)),
+                        Text(weekdayShort[DateTime.parse(d).weekday - 1], style: ts(11, color: d == day ? Colors.white : C.text)),
                       ]),
                     ),
                   ),
@@ -69,7 +81,7 @@ class _TodayState extends State<TodayScreen> {
                 child: Center(
                   child: Column(children: [
                     Text('No tasks here yet.', style: ts(13, color: C.grey)),
-                    TextButton(onPressed: () => go(context, '/empty'), child: Text('Add a task', style: ts(12, w: FontWeight.w500, color: C.dark))),
+                    TextButton(onPressed: () => go(context, '/add-task'), child: Text('Add a task', style: ts(12, w: FontWeight.w500, color: C.dark))),
                   ]),
                 ),
               ),
@@ -105,8 +117,8 @@ class CalendarScreen extends StatefulWidget {
 }
 
 class _CalendarState extends State<CalendarScreen> {
-  int vy = 2022, vm = 5;
-  int sy = 2022, sm = 5, sd = 25;
+  int vy = DateTime.now().year, vm = DateTime.now().month;
+  int sy = DateTime.now().year, sm = DateTime.now().month, sd = DateTime.now().day;
   static const names = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
   String _key(int y, int m, int d) => '$y-${m.toString().padLeft(2, '0')}-${d.toString().padLeft(2, '0')}';
@@ -357,17 +369,27 @@ class _AddTaskState extends State<AddTaskScreen> {
   final name = TextEditingController();
   final desc = TextEditingController();
   late String project;
-  String date = '2022-05-25', start = '03:00 PM', status = 'To-do';
+  String date = todayIso(), start = '03:00 PM', status = 'To-do';
   String? error;
 
   @override
   void initState() {
     super.initState();
-    project = widget.projectId ?? store.projects.first.id;
+    project = widget.projectId ?? (store.projects.isEmpty ? '' : store.projects.first.id);
   }
 
   @override
   Widget build(BuildContext context) {
+    if (store.projects.isEmpty) {
+      return Screen(
+        title: 'Add Task',
+        body: Column(children: [
+          Text('Create a project first, then add tasks to it.', style: ts(13, color: C.grey)),
+          gap16,
+          PrimaryBtn('Add project', onTap: () => Navigator.of(context).pushReplacementNamed('/add-project')),
+        ]),
+      );
+    }
     return Screen(
       title: 'Add Task',
       bottom: PrimaryBtn('Add Task', onTap: () {

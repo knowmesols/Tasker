@@ -17,7 +17,7 @@ class HomeScreen extends StatelessWidget {
       builder: (context, _) {
         final dark = store.themeMode == 'Dark';
         final fg = dark ? Colors.white : C.text;
-        final todayTasks = store.tasks.where((t) => t.date == '2022-05-25').toList();
+        final todayTasks = store.tasks.where((t) => t.date == todayIso()).toList();
         final done = todayTasks.where((t) => t.status == 'Done').length;
         final pct = todayTasks.isEmpty ? 0 : (done * 100 / todayTasks.length).round();
         final unread = store.notices.any((n) => !n.read);

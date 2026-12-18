@@ -117,11 +117,44 @@ class _LoginState extends State<LoginScreen> {
       setState(() => error = 'Enter a valid email and a password of at least 6 characters.');
       return;
     }
-    if (email.text.trim().toLowerCase() != store.user['email']!.toLowerCase() || pass.text != store.user['password']) {
-      setState(() => error = 'Email or password is incorrect. Demo login: ${store.user['email']} / ${store.user['password']}');
+    final err = store.login(email.text, pass.text);
+    if (err != null) {
+      setState(() => error = err);
       return;
     }
-    store.update(() => store.loggedIn = true);
+    Navigator.of(context).pushNamedAndRemoveUntil('/loading', (r) => false);
+  }
+
+  Future<void> _socialSignIn(String provider) async {
+    final n = TextEditingController();
+    final e = TextEditingController();
+    String? err;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => StatefulBuilder(
+        builder: (c, setD) => AlertDialog(
+          title: Text('Continue with $provider', style: ts(16, w: FontWeight.w600)),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            TextField(controller: n, decoration: const InputDecoration(labelText: 'Your name')),
+            TextField(controller: e, keyboardType: TextInputType.emailAddress, decoration: InputDecoration(labelText: '$provider account email')),
+            if (err != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(err!, style: ts(12, color: C.errFg))),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+            TextButton(
+              onPressed: () {
+                if (!_validEmail(e.text)) { setD(() => err = 'Enter a valid email address.'); return; }
+                Navigator.pop(c, true);
+              },
+              child: const Text('Continue'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final nm = n.text.trim().isEmpty ? e.text.trim().split('@').first : n.text.trim();
+    store.socialSignIn(nm, e.text);
     Navigator.of(context).pushNamedAndRemoveUntil('/loading', (r) => false);
   }
 
@@ -134,10 +167,7 @@ class _LoginState extends State<LoginScreen> {
               side: const BorderSide(color: C.border),
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
             ),
-            onPressed: () {
-              store.update(() => store.loggedIn = true);
-              Navigator.of(context).pushNamedAndRemoveUntil('/loading', (r) => false);
-            },
+            onPressed: () => _socialSignIn(label),
             icon: icon,
             label: Text(label, style: ts(13, w: FontWeight.w500)),
           ),
@@ -264,8 +294,6 @@ class _RegisterState extends State<RegisterScreen> {
       err = 'Enter your full name.';
     } else if (!_validEmail(email.text)) {
       err = 'Enter a valid email address.';
-    } else if (email.text.trim().toLowerCase() == 'taken@example.com' || email.text.trim().toLowerCase() == store.user['email']!.toLowerCase()) {
-      err = 'That email already has an account. Try logging in instead.';
     } else if (pass.text.length < 8) {
       err = 'Password must be at least 8 characters.';
     } else if (!agree) {
@@ -275,10 +303,11 @@ class _RegisterState extends State<RegisterScreen> {
       setState(() => error = err);
       return;
     }
-    store.update(() {
-      store.user = {'name': name.text.trim(), 'email': email.text.trim(), 'role': 'Team member', 'password': pass.text};
-      store.loggedIn = true;
-    });
+    final regErr = store.register(name.text, email.text, pass.text);
+    if (regErr != null) {
+      setState(() => error = regErr);
+      return;
+    }
     Navigator.of(context).pushNamedAndRemoveUntil('/loading', (r) => false);
   }
 

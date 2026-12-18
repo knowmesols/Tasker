@@ -17,17 +17,23 @@ class AddProjectScreen extends StatefulWidget {
 class _AddProjectState extends State<AddProjectScreen> {
   final name = TextEditingController();
   final desc = TextEditingController();
-  String group = 'Work', start = '01 May, 2022', end = '30 June, 2022';
+  String group = 'Work';
+  late String start = _opts(0)[0], end = _opts(0)[3];
   bool logoDone = false;
   String? error;
-  static const starts = ['01 May, 2022', '15 May, 2022', '01 June, 2022', '15 June, 2022'];
-  static const ends = ['15 May, 2022', '30 June, 2022', '15 July, 2022', '31 July, 2022', '31 August, 2022'];
 
-  static const _mon = {'May': 5, 'June': 6, 'July': 7, 'August': 8};
-  int _ord(String d) {
-    final p = d.replaceAll(',', '').split(' ');
-    return (_mon[p[1]] ?? 0) * 100 + int.parse(p[0]);
+  static List<String> _opts(int base) {
+    final n = DateTime.now();
+    return [for (final d in const [0, 7, 14, 30, 60, 90, 120]) isoDate(DateTime(n.year, n.month, n.day + base + d))];
   }
+
+  static String _label(String iso) {
+    final p = DateTime.parse(iso);
+    return '${p.day} ${monthNames[p.month - 1]}, ${p.year}';
+  }
+
+  late final startItems = {for (final d in _opts(0)) d: _label(d)};
+  late final endItems = {for (final d in _opts(0).skip(1)) d: _label(d)};
 
   @override
   Widget build(BuildContext context) {
@@ -39,11 +45,11 @@ class _AddProjectState extends State<AddProjectScreen> {
           setState(() => error = 'Enter a project name before adding it.');
           return;
         }
-        if (_ord(end) < _ord(start)) {
+        if (end.compareTo(start) < 0) {
           setState(() => error = 'End date cannot be before the start date.');
           return;
         }
-        final p = Project(store.newId('p'), name.text.trim(), group, desc.text.trim(), start, end);
+        final p = Project(store.newId('p'), name.text.trim(), group, desc.text.trim(), _label(start), _label(end));
         store.update(() {
           store.projects.add(p);
           store.activity.insert(0, {'who': store.user['name']!, 'what': 'created the project ${p.name}', 'when': 'Just now'});
@@ -58,9 +64,9 @@ class _AddProjectState extends State<AddProjectScreen> {
         if (error != null) ...[ErrorBanner(error!), gap16],
         Field('Description', desc, lines: 4, hint: 'What is this project about?'),
         gap16,
-        DropField<String>('Start Date', start, {for (final s in starts) s: s}, (v) => setState(() => start = v)),
+        DropField<String>('Start Date', start, startItems, (v) => setState(() => start = v)),
         gap16,
-        DropField<String>('End Date', end, {for (final s in ends) s: s}, (v) => setState(() => end = v)),
+        DropField<String>('End Date', end, endItems, (v) => setState(() => end = v)),
         gap16,
         Card2(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -289,7 +295,7 @@ class SuccessScreen extends StatelessWidget {
             Text('Your task was added to the project and your team has been notified.', textAlign: TextAlign.center, style: ts(14, color: C.grey, h: 1.5)),
           ]),
         ),
-        PrimaryBtn('View project', onTap: () => Navigator.of(context).pushNamedAndRemoveUntil('/project', (r) => r.settings.name == '/home', arguments: projectId ?? store.projects.first.id)),
+        PrimaryBtn('View project', onTap: () => Navigator.of(context).pushNamedAndRemoveUntil('/project', (r) => r.settings.name == '/home', arguments: projectId ?? (store.projects.isEmpty ? null : store.projects.first.id))),
         gap12,
         PrimaryBtn('Back to home', secondary: true, onTap: () => Navigator.of(context).pushNamedAndRemoveUntil('/home', (r) => false)),
       ]),

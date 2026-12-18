@@ -1,4 +1,9 @@
+import 'dart:io';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:open_filex/open_filex.dart';
+import 'package:path_provider/path_provider.dart';
 import '../main.dart';
 import '../store.dart';
 import '../theme.dart';
@@ -70,7 +75,7 @@ class _FilesState extends State<FilesScreen> {
             Chips(const ['My files', 'Shared with me'], tab, (v) => setState(() => tab = v)),
             gap12,
             Row(children: [
-              Expanded(child: SingleChildScrollView(scrollDirection: Axis.horizontal, child: Chips(const ['All', 'PDF', 'DOC', 'FIG'], kind, (v) => setState(() => kind = v)))),
+              Expanded(child: SingleChildScrollView(scrollDirection: Axis.horizontal, child: Chips(const ['All', 'PDF', 'DOC', 'XLS', 'IMG', 'FIG'], kind, (v) => setState(() => kind = v)))),
               PopupMenuButton<String>(
                 tooltip: 'Sort',
                 icon: const Icon(Icons.sort_rounded, color: C.dark),
@@ -107,6 +112,22 @@ class _FilesState extends State<FilesScreen> {
   }
 }
 
+String fmtSize(int bytes) {
+  if (bytes >= 1024 * 1024) return '${(bytes / 1024 / 1024).toStringAsFixed(1)} MB';
+  if (bytes >= 1024) return '${(bytes / 1024).round()} KB';
+  return '$bytes B';
+}
+
+String typeOf(String name) {
+  final e = name.contains('.') ? name.split('.').last.toLowerCase() : '';
+  if (e == 'pdf') return 'PDF';
+  if (['doc', 'docx', 'txt', 'rtf', 'odt'].contains(e)) return 'DOC';
+  if (['xls', 'xlsx', 'csv'].contains(e)) return 'XLS';
+  if (['png', 'jpg', 'jpeg', 'gif', 'webp', 'heic'].contains(e)) return 'IMG';
+  if (e == 'fig') return 'FIG';
+  return e.isEmpty ? 'FILE' : e.substring(0, e.length > 3 ? 3 : e.length).toUpperCase();
+}
+
 class UploadScreen extends StatefulWidget {
   const UploadScreen({super.key});
   @override
@@ -114,47 +135,81 @@ class UploadScreen extends StatefulWidget {
 }
 
 class _UploadState extends State<UploadScreen> {
-  String? picked;
-  bool bad = false;
-  int n = 0;
-  bool cancelled = false, retried = false, share = true;
-  late String project = store.projects.first.id;
+  static const maxBytes = 50 * 1024 * 1024;
+  String? name, srcPath, error;
+  int size = 0;
+  bool busy = false, share = true;
+  late String project = store.projects.isEmpty ? '' : store.projects.first.id;
 
-  static const outcomes = [
-    ['Design brief.pdf', '1.2 MB', 'ok'],
-    ['Archive.zip is 82 MB. The limit is 50 MB.', '', 'bad'],
-    ['Clip.mov is not supported. Use PDF, DOC, XLS or FIG.', '', 'bad'],
-  ];
+  Future<void> _browse() async {
+    try {
+      final r = await FilePicker.platform.pickFiles();
+      if (r == null || r.files.isEmpty) return;
+      final f = r.files.first;
+      _set(f.name, f.path, f.size);
+    } catch (e) {
+      setState(() => error = 'Could not open the file picker: $e');
+    }
+  }
 
-  void _pick() {
-    final o = outcomes[n % 3];
+  Future<void> _camera() async {
+    try {
+      final x = await ImagePicker().pickImage(source: ImageSource.camera);
+      if (x == null) return;
+      _set(x.name, x.path, await x.length());
+    } catch (e) {
+      setState(() => error = 'Camera is not available: $e');
+    }
+  }
+
+  void _set(String n, String? path, int bytes) {
     setState(() {
-      bad = o[2] == 'bad';
-      picked = bad ? o[0] : 'Selected: ${o[0]} (${o[1]})';
-      if (!bad) _selected = [o[0], o[1]];
-      n++;
+      if (bytes > maxBytes) {
+        error = '$n is ${fmtSize(bytes)}. The limit is 50 MB.';
+        name = null;
+        srcPath = null;
+      } else {
+        error = null;
+        name = n;
+        srcPath = path;
+        size = bytes;
+      }
     });
   }
 
-  List<String>? _selected;
+  Future<void> _upload() async {
+    if (name == null || srcPath == null) {
+      setState(() => error = 'Choose a file or take a photo first.');
+      return;
+    }
+    setState(() => busy = true);
+    try {
+      final dir = await getApplicationDocumentsDirectory();
+      final id = store.newId('f');
+      final dest = '${dir.path}/$id-$name';
+      await File(srcPath!).copy(dest);
+      final f = FileItem(id, name!, typeOf(name!), _me, project, fmtSize(size), path: dest);
+      store.update(() {
+        store.files.add(f);
+        store.activity.insert(0, {'who': _me, 'what': 'uploaded ${f.name}', 'when': 'Just now'});
+      });
+      if (!mounted) return;
+      if (share && store.team.length > 1) {
+        Navigator.of(context).pushReplacementNamed('/share', arguments: f.id);
+      } else {
+        Navigator.of(context).pop();
+        toast(context, 'Uploaded ${f.name}');
+      }
+    } catch (e) {
+      setState(() { busy = false; error = 'Upload failed: $e'; });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     return Screen(
       title: 'Upload File',
-      bottom: PrimaryBtn(share ? 'Upload and share' : 'Upload', onTap: () {
-        if (_selected == null) {
-          setState(() { picked = 'Choose a file first.'; bad = true; });
-          return;
-        }
-        final f = FileItem(store.newId('f'), _selected![0], _selected![0].split('.').last.toUpperCase() == 'PDF' ? 'PDF' : 'DOC', _me, project, _selected![1]);
-        store.update(() => store.files.add(f));
-        if (share) {
-          Navigator.of(context).pushReplacementNamed('/share', arguments: f.id);
-        } else {
-          Navigator.of(context).pop();
-        }
-      }),
+      bottom: PrimaryBtn(busy ? 'Uploading...' : (share && store.team.length > 1 ? 'Upload and share' : 'Upload'), onTap: busy ? null : _upload),
       body: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Container(
           padding: const EdgeInsets.fromLTRB(16, 24, 16, 20),
@@ -164,45 +219,31 @@ class _UploadState extends State<UploadScreen> {
             gap8,
             Text('Choose a file to upload', style: ts(14, w: FontWeight.w600)),
             const SizedBox(height: 4),
-            Text('PDF, DOC, XLS and FIG, up to 50 MB', style: ts(11, color: C.grey)),
+            Text('Any file type, up to 50 MB', style: ts(11, color: C.grey)),
             gap12,
             Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              SmallLink('Browse files', _pick),
-              const SizedBox(width: 10),
-              SmallLink('Take photo', () => setState(() { picked = 'Captured: Photo 2041.jpg (2.4 MB)'; bad = false; _selected = ['Photo 2041.jpg', '2.4 MB']; })),
+              SmallLink('Browse files', _browse),
+              const SizedBox(width: 16),
+              SmallLink('Take photo', _camera),
             ]),
-            if (picked != null) ...[gap12, bad ? ErrorBanner(picked!) : OkBanner(picked!)],
           ]),
         ),
-        SectionTitle('Uploading'),
-        if (!cancelled)
+        if (error != null) ...[gap12, ErrorBanner(error!)],
+        if (name != null) ...[
+          const SectionTitle('Selected file'),
           Card2(
-            child: Column(children: [
-              Row(children: [
-                Container(width: 38, height: 38, alignment: Alignment.center, decoration: BoxDecoration(color: const Color(0xFFDDF7F8), borderRadius: BorderRadius.circular(10)), child: Text('FIG', style: ts(10, w: FontWeight.w600, color: C.okFg))),
-                const SizedBox(width: 12),
-                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('Wireframes v3.fig', style: ts(14, w: FontWeight.w500)), Text('9.5 of 14 MB · 68%', style: ts(11, color: C.grey))])),
-                IconButton(tooltip: 'Cancel upload', icon: const Icon(Icons.close_rounded, size: 18, color: C.dark), onPressed: () => setState(() => cancelled = true)),
-              ]),
-              gap8,
-              ClipRRect(borderRadius: BorderRadius.circular(3), child: const LinearProgressIndicator(value: 0.68, minHeight: 6, backgroundColor: C.light, color: C.primary)),
+            child: Row(children: [
+              typeTile(typeOf(name!)),
+              const SizedBox(width: 12),
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(name!, maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(14, w: FontWeight.w500)), Text(fmtSize(size), style: ts(11, color: C.grey))])),
+              IconButton(tooltip: 'Remove', icon: const Icon(Icons.close_rounded, size: 18, color: C.dark), onPressed: () => setState(() { name = null; srcPath = null; })),
             ]),
-          )
-        else
-          const ErrorBanner('Upload cancelled: Wireframes v3.fig'),
-        gap12,
-        Card2(
-          child: Row(children: [
-            Container(width: 38, height: 38, alignment: Alignment.center, decoration: BoxDecoration(color: const Color(0xFFD2F2F4), borderRadius: BorderRadius.circular(10)), child: Text('XLS', style: ts(10, w: FontWeight.w600, color: C.okFg))),
-            const SizedBox(width: 12),
-            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('Budget 2022.xlsx', style: ts(14, w: FontWeight.w500)), Text(retried ? '1.8 MB · Uploaded' : 'Upload failed. Check your connection', style: ts(11, color: retried ? C.grey : C.errFg))])),
-            if (!retried) SmallLink('Retry', () => setState(() => retried = true)),
-          ]),
-        ),
+          ),
+        ],
         gap16,
-        DropFieldSimple(project, (v) => setState(() => project = v)),
+        if (store.projects.isNotEmpty) DropFieldSimple(project, (v) => setState(() => project = v)),
         gap12,
-        Card2(child: SwitchRow('Share with team after upload', share ? 'Sara, Omar and Hina will be notified' : 'Only you can see it', share, (v) => setState(() => share = v))),
+        if (store.team.length > 1) Card2(child: SwitchRow('Share with team after upload', share ? 'You will pick who can see it next' : 'Only you can see it', share, (v) => setState(() => share = v))),
       ]),
     );
   }
@@ -246,7 +287,7 @@ class _ShareState extends State<ShareScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final people = members.where((m) => m.name != _me).toList();
+    final people = store.team.where((m) => m.name != _me).toList();
     if (sent) {
       return Screen(
         title: 'Share File',
@@ -362,7 +403,14 @@ class _FileDetailsState extends State<FileDetailsScreen> {
         return Screen(
           title: 'File Details',
           bottom: Row(children: [
-            SizedBox(width: 120, child: PrimaryBtn(saved ? 'Saved' : 'Download', secondary: true, onTap: () { setState(() => saved = true); toast(context, 'Saved ${f.name} to this device (demo)'); })),
+            SizedBox(width: 120, child: PrimaryBtn('Open', secondary: true, onTap: () async {
+              if (f.path.isEmpty || !File(f.path).existsSync()) {
+                toast(context, 'This is a sample file with no attachment.');
+                return;
+              }
+              setState(() => saved = true);
+              await OpenFilex.open(f.path);
+            })),
             const SizedBox(width: 12),
             if (mine) Expanded(child: PrimaryBtn('Share', onTap: () => go(context, '/share', args: f.id))),
           ]),
@@ -406,7 +454,7 @@ class _FileDetailsState extends State<FileDetailsScreen> {
               child: Column(children: [
                 _kv('Owner', f.owner == _me ? '$_me (You)' : f.owner, true),
                 _kv('Project', store.projectById(f.projectId)?.name ?? '-', true),
-                _kv('Created', '12 May, 2022', false),
+                _kv('Type', f.type, false),
               ]),
             ),
             SectionTitle('Shared with', trailing: mine ? SmallLink('Manage', () => go(context, '/share', args: f.id)) : null),
