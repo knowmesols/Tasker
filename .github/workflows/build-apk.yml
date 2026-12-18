@@ -20,6 +20,13 @@ jobs:
           cache: true
       - name: Generate Android scaffold
         run: flutter create . --platforms=android --org com.tasker --project-name tasker && rm -rf test
+      - name: Disable Android lint (plugin lint crash)
+        run: |
+          if [ -f android/build.gradle.kts ]; then
+            printf '\nsubprojects {\n    tasks.configureEach {\n        if (name.startsWith("lint")) { enabled = false }\n    }\n}\n' >> android/build.gradle.kts
+          else
+            printf '\nsubprojects {\n    tasks.configureEach { t -> if (t.name.startsWith("lint")) { t.enabled = false } }\n}\n' >> android/build.gradle
+          fi
       - name: Set app name
         run: sed -i 's/android:label="[^"]*"/android:label="Tasker"/' android/app/src/main/AndroidManifest.xml
       - run: flutter pub get
