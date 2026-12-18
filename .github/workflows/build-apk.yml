@@ -17,7 +17,7 @@ jobs:
           channel: stable
           cache: true
       - name: Generate Android scaffold
-        run: flutter create . --platforms=android --org com.tasker --project-name tasker
+        run: flutter create . --platforms=android --org com.tasker --project-name tasker && rm -rf test
       - name: Set app name
         run: sed -i 's/android:label="[^"]*"/android:label="Tasker"/' android/app/src/main/AndroidManifest.xml
       - run: flutter pub get
