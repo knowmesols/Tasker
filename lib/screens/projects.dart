@@ -21,7 +21,13 @@ class _AddProjectState extends State<AddProjectScreen> {
   bool logoDone = false;
   String? error;
   static const starts = ['01 May, 2022', '15 May, 2022', '01 June, 2022', '15 June, 2022'];
-  static const ends = ['30 June, 2022', '15 July, 2022', '31 July, 2022', '31 August, 2022'];
+  static const ends = ['15 May, 2022', '30 June, 2022', '15 July, 2022', '31 July, 2022', '31 August, 2022'];
+
+  static const _mon = {'May': 5, 'June': 6, 'July': 7, 'August': 8};
+  int _ord(String d) {
+    final p = d.replaceAll(',', '').split(' ');
+    return (_mon[p[1]] ?? 0) * 100 + int.parse(p[0]);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -31,6 +37,10 @@ class _AddProjectState extends State<AddProjectScreen> {
       bottom: PrimaryBtn('Add Project', onTap: () {
         if (name.text.trim().isEmpty) {
           setState(() => error = 'Enter a project name before adding it.');
+          return;
+        }
+        if (_ord(end) < _ord(start)) {
+          setState(() => error = 'End date cannot be before the start date.');
           return;
         }
         final p = Project(store.newId('p'), name.text.trim(), group, desc.text.trim(), start, end);
