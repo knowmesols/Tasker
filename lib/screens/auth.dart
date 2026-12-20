@@ -379,7 +379,7 @@ class _ForgotState extends State<ForgotScreen> {
         Text(sent ? 'Check your email' : 'Forgot password?', style: ts(26, w: FontWeight.w600)),
         const SizedBox(height: 6),
         Text(
-          sent ? 'We sent a reset link to ${email.text.trim()}. Check your spam folder if you don't see it.' : 'Enter the email you signed up with and we will send you a link to reset it.',
+          sent ? 'We sent a reset link to ${email.text.trim()}. Check your spam folder if you do not see it.' : 'Enter the email you signed up with and we will send you a link to reset it.',
           style: ts(14, color: C.grey, h: 1.5),
         ),
         gap20,
