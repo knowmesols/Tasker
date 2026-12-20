@@ -179,7 +179,7 @@ class SettingsScreen extends StatelessWidget {
           PrimaryBtn('Log out', danger: true, onTap: () async {
             final ok = await confirmDialog(context, 'Log out?', 'You can log back in any time.', 'Log out');
             if (ok && context.mounted) {
-              store.logout();
+              await store.logout();
               Navigator.of(context).pushNamedAndRemoveUntil('/login', (r) => false);
             }
           }),
@@ -197,7 +197,6 @@ class EditProfileScreen extends StatefulWidget {
 
 class _EditProfileState extends State<EditProfileScreen> {
   late final name = TextEditingController(text: store.user['name']);
-  late final email = TextEditingController(text: store.user['email']);
   late final role = TextEditingController(text: store.user['role']);
   String? error;
   @override
@@ -208,13 +207,12 @@ class _EditProfileState extends State<EditProfileScreen> {
         const Center(child: CircleAvatar(radius: 44, backgroundImage: AssetImage('assets/avatar.png'))),
         gap20,
         Field('Full name', name), gap16,
-        Field('Email', email, keyboard: TextInputType.emailAddress), gap16,
+        Text('Email: ${store.user['email']}', style: ts(13, color: C.grey)), gap16,
         Field('Role', role), gap16,
         if (error != null) ...[ErrorBanner(error!), gap16],
         PrimaryBtn('Save changes', onTap: () {
           if (name.text.trim().isEmpty) { setState(() => error = 'Name cannot be empty.'); return; }
-          if (!_emailRe.hasMatch(email.text.trim())) { setState(() => error = 'Enter a valid email address.'); return; }
-          store.updateProfile(name.text.trim(), email.text.trim(), role.text.trim());
+          store.updateProfile(name.text.trim(), role.text.trim());
           Navigator.of(context).pop();
           toast(context, 'Profile saved');
         }),
@@ -241,11 +239,11 @@ class PrivacyScreen extends StatelessWidget {
           const SectionTitle('Default permission for shared files'),
           Chips(const ['view', 'edit'], '${store.settings['perm']}', (v) => store.update(() => store.settings['perm'] = v), labels: const {'view': 'Can view', 'edit': 'Can edit'}),
           gap20,
-          PrimaryBtn('Reset all app data', danger: true, onTap: () async {
-            final ok = await confirmDialog(context, 'Reset all data?', 'This restores the sample data and logs you out.', 'Reset');
+          PrimaryBtn('Clear data on this device', danger: true, onTap: () async {
+            final ok = await confirmDialog(context, 'Clear data on this device?', 'Removes projects, tasks and files from this phone. Your account stays.', 'Clear');
             if (ok && context.mounted) {
               await store.resetAll();
-              if (context.mounted) Navigator.of(context).pushNamedAndRemoveUntil('/welcome', (r) => false);
+              if (context.mounted) Navigator.of(context).pushNamedAndRemoveUntil('/home', (r) => false);
             }
           }),
         ]),

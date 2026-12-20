@@ -40,7 +40,7 @@ class TeamScreen extends StatelessWidget {
           gap12,
         ],
         gap8,
-        PrimaryBtn('Invite teammate', onTap: () => go(context, '/invite')),
+        PrimaryBtn('Add teammate', onTap: () => go(context, '/invite')),
       ]),
     );
   }
@@ -58,7 +58,7 @@ class _MemberState extends State<MemberScreen> {
   @override
   Widget build(BuildContext context) {
     if (store.team.length < 2) {
-      return Screen(title: 'Member', body: Column(children: [Text('No teammates yet. Invite someone from the Team tab.', style: ts(13, color: C.grey)), gap16, PrimaryBtn('Invite teammate', onTap: () => Navigator.of(context).pushReplacementNamed('/invite'))]));
+      return Screen(title: 'Member', body: Column(children: [Text('No teammates yet. Invite someone from the Team tab.', style: ts(13, color: C.grey)), gap16, PrimaryBtn('Add teammate', onTap: () => Navigator.of(context).pushReplacementNamed('/invite'))]));
     }
     if (i < 1) i = 1;
     final m = store.team[i];
@@ -108,15 +108,15 @@ class _InviteState extends State<InviteScreen> {
   final email = TextEditingController();
   String role = 'Member';
   String? error;
-  bool sent = false;
+  bool sent = false, busy = false;
   String sentTo = '';
   @override
   Widget build(BuildContext context) {
     if (sent) {
       return Screen(
-        title: 'Invite teammate',
+        title: 'Add teammate',
         body: Column(children: [
-          OkBanner('Invitation sent to $sentTo.'),
+          OkBanner('$sentTo was added to your team.'),
           gap20,
           PrimaryBtn('Invite another', secondary: true, onTap: () => setState(() { sent = false; email.clear(); })),
           gap12,
@@ -125,7 +125,7 @@ class _InviteState extends State<InviteScreen> {
       );
     }
     return Screen(
-      title: 'Invite teammate',
+      title: 'Add teammate',
       body: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Field('Email address', email, hint: 'name@company.com', keyboard: TextInputType.emailAddress),
         gap16,
@@ -134,22 +134,36 @@ class _InviteState extends State<InviteScreen> {
         Chips(const ['Member', 'Admin', 'Viewer'], role, (v) => setState(() => role = v)),
         gap16,
         if (error != null) ...[ErrorBanner(error!), gap16],
-        PrimaryBtn('Send invitation', onTap: () {
+        PrimaryBtn(busy ? 'Looking up...' : 'Add to team', onTap: busy ? null : () async {
           final e = email.text.trim();
           if (e.isEmpty) {
             setState(() => error = 'Enter an email address.');
-          } else if (!_emailRe.hasMatch(e)) {
-            setState(() => error = 'Enter a valid email address.');
-          } else {
-            final dup = store.team.any((m) => m.email.toLowerCase() == e.toLowerCase());
-            if (dup) {
-              setState(() => error = 'That person is already on your team.');
-              return;
-            }
-            final nm = e.split('@').first.replaceAll(RegExp(r'[._-]+'), ' ').split(' ').where((w) => w.isNotEmpty).map((w) => w[0].toUpperCase() + w.substring(1)).join(' ');
-            store.update(() => store.team.add(Member(nm.isEmpty ? e : nm, role, e, 0, 0, 0)));
-            setState(() { error = null; sent = true; sentTo = e; });
+            return;
           }
+          if (!_emailRe.hasMatch(e)) {
+            setState(() => error = 'Enter a valid email address.');
+            return;
+          }
+          if (store.team.any((m) => m.email.toLowerCase() == e.toLowerCase())) {
+            setState(() => error = 'That person is already on your team.');
+            return;
+          }
+          setState(() { busy = true; error = null; });
+          Member? found;
+          try {
+            found = await store.findUser(e);
+          } catch (_) {
+            if (mounted) setState(() { busy = false; error = 'Could not reach the server. Check your connection.'; });
+            return;
+          }
+          if (!mounted) return;
+          if (found == null) {
+            setState(() { busy = false; error = 'No Tasker account uses that email yet. Ask them to sign up first.'; });
+            return;
+          }
+          final m = Member(found.name, role, found.email, 0, 0, 0, uid: found.uid);
+          store.update(() => store.team.add(m));
+          setState(() { busy = false; sent = true; sentTo = found!.name; });
         }),
       ]),
     );

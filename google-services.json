@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "490673504528",
+    "project_id": "tasker-3eb99",
+    "storage_bucket": "tasker-3eb99.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:490673504528:android:74d34338d862f1d7eb6595",
+        "android_client_info": {
+          "package_name": "com.knowmesols.tasker"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "490673504528-leuiflh7qrq5rmtubigr0653im89sjhi.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.knowmesols.tasker",
+            "certificate_hash": "e57b016bbf754528eb91377338de42c9ce97c9d7"
+          }
+        },
+        {
+          "client_id": "490673504528-j4ss4a0ighhn7t0dqk9ol1sinfd7gpqa.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyACs-wJirOK_2Rus4MJMK387hmcGJ0CAhw"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "490673504528-j4ss4a0ighhn7t0dqk9ol1sinfd7gpqa.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

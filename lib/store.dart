@@ -1,4 +1,8 @@
+import 'dart:async';
 import 'dart:convert';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -53,11 +57,11 @@ class FileItem {
 }
 
 class Member {
-  final String name, role, email;
+  final String name, role, email, uid;
   final int tasks, projects, files;
-  const Member(this.name, this.role, this.email, this.tasks, this.projects, this.files);
-  Map<String, dynamic> toJson() => {'n': name, 'r': role, 'e': email, 't': tasks, 'p': projects, 'f': files};
-  factory Member.fromJson(Map<String, dynamic> j) => Member(j['n'], j['r'], j['e'], j['t'] ?? 0, j['p'] ?? 0, j['f'] ?? 0);
+  const Member(this.name, this.role, this.email, this.tasks, this.projects, this.files, {this.uid = ''});
+  Map<String, dynamic> toJson() => {'n': name, 'r': role, 'e': email, 't': tasks, 'p': projects, 'f': files, 'u': uid};
+  factory Member.fromJson(Map<String, dynamic> j) => Member(j['n'], j['r'], j['e'], j['t'] ?? 0, j['p'] ?? 0, j['f'] ?? 0, uid: j['u'] ?? '');
   String get initials => name.split(' ').map((p) => p[0]).take(2).join();
 }
 
@@ -70,236 +74,87 @@ class Notice {
       Notice(j['id'], j['text'], j['sub'], j['route'], read: j['read'] ?? false);
 }
 
-const demoMembers = [
-  Member('Livia Vaccaro', 'Product Designer', 'livia.vaccaro@example.com', 12, 4, 6),
-  Member('Sara Khan', 'UX Researcher', 'sara.khan@example.com', 9, 3, 5),
-  Member('Omar Siddiqui', 'Frontend Developer', 'omar.siddiqui@example.com', 14, 2, 2),
-  Member('Hina Malik', 'Project Manager', 'hina.malik@example.com', 7, 4, 8),
-];
-
 class AppStore extends ChangeNotifier {
   late SharedPreferences _p;
+  final _auth = FirebaseAuth.instance;
+  final _db = FirebaseFirestore.instance;
   List<Project> projects = [];
   List<Task> tasks = [];
   List<FileItem> files = [];
+  List<FileItem> inbox = []; // files other people shared with me
   List<Notice> notices = [];
   List<Map<String, String>> chat = [];
   List<Map<String, String>> activity = [];
   Map<String, dynamic> settings = {};
   Map<String, String> user = {};
   List<Member> team = [];
-  Map<String, Map<String, String>> accounts = {};
-  String current = '';
+  String uid = '';
   bool loggedIn = false;
   bool onboarded = false;
   String themeMode = 'Light';
   String language = 'English';
   int _seq = 100;
+  Timer? _debounce;
+  StreamSubscription? _inboxSub;
 
   static const _defaultSettings = {'reminders': true, 'summary': true, 'team': false, 'push': true, 'email': false, 'comments': true, 'online': true, 'read': true, 'find': false, 'perm': 'view'};
 
   Future<void> load() async {
     _p = await SharedPreferences.getInstance();
+    onboarded = _p.getBool('onboarded') ?? false;
+    themeMode = _p.getString('themeMode') ?? 'Light';
+    language = _p.getString('language') ?? 'English';
+    final u = _auth.currentUser;
+    if (u != null) {
+      await _enter(u);
+    }
+  }
+
+  Future<void> _enter(User u) async {
+    uid = u.uid;
+    user = {'name': u.displayName ?? (u.email ?? '').split('@').first, 'email': u.email ?? '', 'role': 'Team member'};
+    _loadLocal();
+    // pull the cloud copy (works from cache when offline)
     try {
-      final raw = _p.getString('tasker_v2');
-      if (raw != null) {
-        final g = jsonDecode(raw) as Map<String, dynamic>;
-        onboarded = g['onboarded'] ?? false;
-        themeMode = g['themeMode'] ?? 'Light';
-        language = g['language'] ?? 'English';
-        current = g['current'] ?? '';
-        loggedIn = g['loggedIn'] ?? false;
-        accounts = {
-          for (final e in (g['accounts'] as Map<String, dynamic>).entries) e.key: Map<String, String>.from(e.value)
-        };
+      final prof = await _db.collection('users').doc(uid).get().timeout(const Duration(seconds: 8));
+      if (prof.exists) {
+        user = {'name': prof['name'] ?? user['name']!, 'email': prof['email'] ?? user['email']!, 'role': prof['role'] ?? 'Team member'};
+      } else {
+        await _db.collection('users').doc(uid).set({'name': user['name'], 'email': user['email'], 'emailLower': (user['email'] ?? '').toLowerCase(), 'role': user['role']});
+      }
+      final ws = await _db.collection('workspaces').doc(uid).get().timeout(const Duration(seconds: 8));
+      if (ws.exists && ws.data()!['json'] != null) {
+        _readWorkspace(jsonDecode(ws.data()!['json'] as String));
       }
     } catch (_) {}
-    if (accounts.isEmpty) {
-      accounts = {
-        'livia.vaccaro@example.com': {'name': 'Livia Vaccaro', 'email': 'livia.vaccaro@example.com', 'role': 'Product Designer', 'password': 'password123'}
-      };
-      current = '';
-      loggedIn = false;
-    }
-    if (loggedIn && accounts.containsKey(current)) {
-      _loadWorkspace(current);
-    } else {
-      loggedIn = false;
-    }
-    await _save();
+    if (team.isEmpty) team = [Member(user['name']!, user['role']!, user['email']!, 0, 0, 0, uid: uid)];
+    loggedIn = true;
+    _listenInbox();
+    await _save(cloud: false);
+    notifyListeners();
   }
 
-  void _seed() {
-    team = List<Member>.from(demoMembers);
-    projects = [
-      Project('p1', 'Grocery shopping app design', 'Work',
-          'This application is designed for super shops. By using this application they can enlist all their products in one place and can deliver.', '01 May, 2022', '30 June, 2022'),
-      Project('p2', 'Uber Eats redesign challenge', 'Personal', 'A redesign challenge for the Uber Eats ordering flow.', '10 May, 2022', '15 July, 2022'),
-      Project('p3', 'Office Project', 'Work', 'Internal tooling for the design team.', '01 May, 2022', '31 July, 2022'),
-      Project('p4', 'Daily Study', 'Study', 'Daily reading and practice plan.', '01 May, 2022', '31 August, 2022'),
-      Project('p5', 'About design sprint', 'Study', 'Learning how to run a design sprint.', '01 May, 2022', '30 May, 2022'),
-    ];
-    tasks = [
-      Task('t1', 'p1', 'Market Research', '2022-05-25', '10:00 AM', 'Done',
-          description: 'Interview five shoppers and review three competitor apps.',
-          subs: [{'t': 'Interview five shoppers', 'd': true}, {'t': 'Review competitor apps', 'd': true}, {'t': 'Write summary', 'd': true}]),
-      Task('t2', 'p1', 'Competitive Analysis', '2022-05-25', '12:00 PM', 'In Progress',
-          description: 'Compare features of the top grocery apps.',
-          subs: [{'t': 'List competitors', 'd': true}, {'t': 'Compare features', 'd': false}]),
-      Task('t3', 'p2', 'Create Low-fidelity Wireframe', '2022-05-25', '07:00 PM', 'To-do', description: 'Sketch the main flow.'),
-      Task('t4', 'p5', 'How to pitch a Design Sprint', '2022-05-25', '09:00 PM', 'To-do', description: 'Prepare a short pitch.'),
-      Task('t5', 'p1', 'Kickoff Meeting', '2022-05-23', '09:00 AM', 'Done'),
-      Task('t6', 'p1', 'User Interviews', '2022-05-24', '02:00 PM', 'Done'),
-      Task('t7', 'p1', 'Usability Testing', '2022-05-26', '11:00 AM', 'To-do'),
-      Task('t8', 'p1', 'Handoff to Developers', '2022-05-27', '04:00 PM', 'To-do'),
-    ];
-    final now = DateTime.now();
-    for (final t in tasks) {
-      final off = int.parse(t.date.substring(8)) - 25;
-      t.date = isoDate(DateTime(now.year, now.month, now.day + off));
-    }
-    files = [
-      FileItem('f1', 'Wireframes v2.fig', 'FIG', 'Livia Vaccaro', 'p2', '14 MB',
-          shared: {'Sara Khan': 'edit', 'Omar Siddiqui': 'view'},
-          comments: [
-            {'who': 'Sara Khan', 'when': '1 hr ago', 'text': 'Love the new layout. Can we try a larger Add button?'},
-            {'who': 'Omar Siddiqui', 'when': '30 min ago', 'text': 'Agreed, I will check the spacing in code.'},
-          ]),
-      FileItem('f2', 'Persona Research.pdf', 'PDF', 'Livia Vaccaro', 'p1', '3.2 MB'),
-      FileItem('f3', 'Project Plan.docx', 'DOC', 'Livia Vaccaro', 'p1', '640 KB', shared: {'Hina Malik': 'view'}),
-      FileItem('f4', 'User Research Summary.pdf', 'PDF', 'Sara Khan', 'p1', '2.1 MB', shared: {'Livia Vaccaro': 'view'}),
-      FileItem('f5', 'Brand Guidelines.pdf', 'PDF', 'Hina Malik', 'p3', '5.4 MB', shared: {'Livia Vaccaro': 'edit'}),
-    ];
-    notices = [
-      Notice('n1', 'Competitive Analysis is due at 12:00 PM', 'Grocery shopping app design · 20 min ago', 'today'),
-      Notice('n2', 'Market Research was marked as done', 'Grocery shopping app design · 1 hr ago', 'project'),
-      Notice('n3', 'Sara Khan added you to Uber Eats redesign challenge', 'Personal Project · 3 hr ago', 'team'),
-      Notice('n4', 'Sara Khan shared User Research Summary.pdf with you', 'Documents · 2 hr ago', 'files'),
-      Notice('n5', 'Your Daily Study group reached 87%', 'Yesterday', 'home', read: true),
-    ];
-    chat = [
-      {'who': 'Sara Khan', 'text': 'Uploaded the research summary to Documents.', 'time': '9:41 AM'},
-      {'who': 'You', 'text': 'Thanks! Reading it now.', 'time': '9:43 AM'},
-      {'who': 'Omar Siddiqui', 'text': 'Can we review wireframes at 2?', 'time': '9:50 AM'},
-    ];
-    activity = [
-      {'who': 'Sara Khan', 'what': 'shared User Research Summary.pdf', 'when': '1 hr ago'},
-      {'who': 'Omar Siddiqui', 'what': 'commented on Wireframes v2.fig', 'when': '2 hr ago'},
-      {'who': 'Livia Vaccaro', 'what': 'marked Market Research as Done', 'when': 'Yesterday'},
-      {'who': 'Hina Malik', 'what': 'changed the end date to 30 June', 'when': 'Yesterday'},
-      {'who': 'Hina Malik', 'what': 'created this project', 'when': '1 May'},
-    ];
-    settings = {'reminders': true, 'summary': true, 'team': false, 'push': true, 'email': false, 'comments': true, 'online': true, 'read': true, 'find': false, 'perm': 'view'};
-  }
-
-  void _loadWorkspace(String email) {
-    user = Map<String, String>.from(accounts[email]!);
-    current = email;
-    final raw = _p.getString('ws_$email');
-    if (raw != null) {
-      try {
-        final j = jsonDecode(raw) as Map<String, dynamic>;
-        projects = (j['projects'] as List).map((e) => Project.fromJson(e)).toList();
-        tasks = (j['tasks'] as List).map((e) => Task.fromJson(e)).toList();
-        files = (j['files'] as List).map((e) => FileItem.fromJson(e)).toList();
-        notices = (j['notices'] as List).map((e) => Notice.fromJson(e)).toList();
-        chat = (j['chat'] as List).map((e) => Map<String, String>.from(e)).toList();
-        activity = (j['activity'] as List).map((e) => Map<String, String>.from(e)).toList();
-        team = (j['team'] as List).map((e) => Member.fromJson(e)).toList();
-        settings = Map<String, dynamic>.from(j['settings']);
-        return;
-      } catch (_) {}
-    }
-    if (email == 'livia.vaccaro@example.com') {
-      _seed();
-    } else {
-      _emptyWorkspace();
-    }
-    user = Map<String, String>.from(accounts[email]!);
-  }
-
-  void _emptyWorkspace() {
-    projects = []; tasks = []; files = []; notices = []; chat = []; activity = [];
+  void _loadLocal() {
+    projects = []; tasks = []; files = []; notices = []; chat = []; activity = []; team = [];
     settings = Map<String, dynamic>.from(_defaultSettings);
-    team = [Member(user['name'] ?? '', user['role'] ?? 'Team member', user['email'] ?? '', 0, 0, 0)];
-  }
-
-  /// Returns an error message, or null on success.
-  String? register(String name, String email, String password, {String role = 'Team member'}) {
-    final k = email.trim().toLowerCase();
-    if (accounts.containsKey(k)) return 'That email already has an account. Try logging in instead.';
-    accounts[k] = {'name': name.trim(), 'email': email.trim(), 'role': role, 'password': password};
-    user = Map<String, String>.from(accounts[k]!);
-    current = k;
-    _emptyWorkspace();
-    loggedIn = true;
-    _save();
-    notifyListeners();
-    return null;
-  }
-
-  /// Returns an error message, or null on success.
-  String? login(String email, String password) {
-    final k = email.trim().toLowerCase();
-    final a = accounts[k];
-    if (a == null) return 'No account found for that email. Sign up first.';
-    if (a['password'] != password) return 'Incorrect password.';
-    _enter(k);
-    return null;
-  }
-
-  void _enter(String k) {
-    _loadWorkspace(k);
-    loggedIn = true;
-    _save();
-    notifyListeners();
-  }
-
-  /// Sign in (or create the account) for a Google/Microsoft email.
-  void socialSignIn(String name, String email) {
-    final k = email.trim().toLowerCase();
-    accounts.putIfAbsent(k, () => {'name': name.trim(), 'email': email.trim(), 'role': 'Team member', 'password': ''});
-    _enter(k);
-  }
-
-  void logout() {
-    _save();
-    loggedIn = false;
-    _save();
-    notifyListeners();
-  }
-
-  void updateProfile(String name, String email, String role) {
-    final oldName = user['name'] ?? '';
-    final oldKey = current;
-    final newKey = email.trim().toLowerCase();
-    final pw = accounts[oldKey]?['password'] ?? '';
-    if (newKey != oldKey) {
-      final raw = _p.getString('ws_$oldKey');
-      if (raw != null) _p.setString('ws_$newKey', raw);
-      _p.remove('ws_$oldKey');
-      accounts.remove(oldKey);
-      current = newKey;
+    final raw = _p.getString('ws_$uid');
+    if (raw != null) {
+      try { _readWorkspace(jsonDecode(raw)); } catch (_) {}
     }
-    accounts[newKey] = {'name': name, 'email': email.trim(), 'role': role, 'password': pw};
-    user = Map<String, String>.from(accounts[newKey]!);
-    if (oldName != name) {
-      for (final f in files) {
-        if (f.owner == oldName) f.owner = name;
-      }
-    }
-    if (team.isNotEmpty) team[0] = Member(name, role, email.trim(), team[0].tasks, team[0].projects, team[0].files);
-    _save();
-    notifyListeners();
   }
 
-  Future<void> _save() async {
-    await _p.setString('tasker_v2', jsonEncode({
-      'onboarded': onboarded, 'themeMode': themeMode, 'language': language,
-      'current': current, 'loggedIn': loggedIn, 'accounts': accounts,
-    }));
-    if (accounts.containsKey(current) && user.isNotEmpty) {
-      await _p.setString('ws_$current', jsonEncode({
+  void _readWorkspace(Map<String, dynamic> j) {
+    projects = (j['projects'] as List).map((e) => Project.fromJson(Map<String, dynamic>.from(e))).toList();
+    tasks = (j['tasks'] as List).map((e) => Task.fromJson(Map<String, dynamic>.from(e))).toList();
+    files = (j['files'] as List).map((e) => FileItem.fromJson(Map<String, dynamic>.from(e))).toList();
+    notices = (j['notices'] as List).map((e) => Notice.fromJson(Map<String, dynamic>.from(e))).toList();
+    chat = (j['chat'] as List).map((e) => Map<String, String>.from(e)).toList();
+    activity = (j['activity'] as List).map((e) => Map<String, String>.from(e)).toList();
+    team = (j['team'] as List).map((e) => Member.fromJson(Map<String, dynamic>.from(e))).toList();
+    settings = {..._defaultSettings, ...Map<String, dynamic>.from(j['settings'])};
+  }
+
+  String _workspaceJson() => jsonEncode({
         'projects': projects.map((e) => e.toJson()).toList(),
         'tasks': tasks.map((e) => e.toJson()).toList(),
         'files': files.map((e) => e.toJson()).toList(),
@@ -307,8 +162,170 @@ class AppStore extends ChangeNotifier {
         'chat': chat, 'activity': activity,
         'team': team.map((e) => e.toJson()).toList(),
         'settings': settings,
-      }));
+      });
+
+  Future<void> _save({bool cloud = true}) async {
+    await _p.setBool('onboarded', onboarded);
+    await _p.setString('themeMode', themeMode);
+    await _p.setString('language', language);
+    if (uid.isEmpty) return;
+    final j = _workspaceJson();
+    await _p.setString('ws_$uid', j);
+    if (cloud) {
+      _debounce?.cancel();
+      _debounce = Timer(const Duration(seconds: 1), () {
+        _db.collection('workspaces').doc(uid).set({'json': j, 'updated': FieldValue.serverTimestamp()}).catchError((_) {});
+      });
     }
+  }
+
+  void _listenInbox() {
+    _inboxSub?.cancel();
+    _inboxSub = _db.collection('inbox').doc(uid).collection('files').snapshots().listen((snap) {
+      inbox = snap.docs.map((d) {
+        final m = d.data();
+        return FileItem(d.id, m['name'] ?? '', m['type'] ?? 'FILE', m['ownerName'] ?? 'Someone', m['projectId'] ?? '', m['size'] ?? '',
+            shared: {user['name'] ?? 'me': m['perm'] ?? 'view'});
+      }).toList();
+      var changed = false;
+      for (final f in inbox) {
+        final id = 'in_${f.id}';
+        if (!notices.any((n) => n.id == id)) {
+          notices.insert(0, Notice(id, '${f.owner} shared ${f.name} with you', 'Documents · just now', 'files'));
+          changed = true;
+        }
+      }
+      if (changed) _save();
+      notifyListeners();
+    }, onError: (_) {});
+  }
+
+  static String friendly(Object e) {
+    if (e is FirebaseAuthException) {
+      switch (e.code) {
+        case 'invalid-email': return 'Enter a valid email address.';
+        case 'user-not-found':
+        case 'wrong-password':
+        case 'invalid-credential': return 'Email or password is incorrect.';
+        case 'email-already-in-use': return 'That email already has an account. Try logging in instead.';
+        case 'weak-password': return 'Password is too weak. Use at least 8 characters.';
+        case 'network-request-failed': return 'No internet connection. Check your network and try again.';
+        case 'too-many-requests': return 'Too many attempts. Try again in a few minutes.';
+        case 'user-disabled': return 'This account has been disabled.';
+        case 'operation-not-allowed': return 'This sign-in method is not enabled yet.';
+      }
+      return e.message ?? 'Authentication failed (${e.code}).';
+    }
+    return e.toString();
+  }
+
+  /// Returns an error message, or null on success.
+  Future<String?> register(String name, String email, String password) async {
+    try {
+      final c = await _auth.createUserWithEmailAndPassword(email: email.trim(), password: password);
+      await c.user!.updateDisplayName(name.trim());
+      uid = c.user!.uid;
+      user = {'name': name.trim(), 'email': email.trim(), 'role': 'Team member'};
+      await _db.collection('users').doc(uid).set({'name': user['name'], 'email': user['email'], 'emailLower': email.trim().toLowerCase(), 'role': 'Team member'});
+      _loadLocal();
+      team = [Member(user['name']!, 'Team member', user['email']!, 0, 0, 0, uid: uid)];
+      loggedIn = true;
+      _listenInbox();
+      await _save();
+      notifyListeners();
+      return null;
+    } catch (e) {
+      return friendly(e);
+    }
+  }
+
+  Future<String?> login(String email, String password) async {
+    try {
+      final c = await _auth.signInWithEmailAndPassword(email: email.trim(), password: password);
+      await _enter(c.user!);
+      return null;
+    } catch (e) {
+      return friendly(e);
+    }
+  }
+
+  Future<String?> googleSignIn() async {
+    try {
+      final g = GoogleSignIn();
+      await g.signOut();
+      final acc = await g.signIn();
+      if (acc == null) return 'cancelled';
+      final a = await acc.authentication;
+      final cred = GoogleAuthProvider.credential(accessToken: a.accessToken, idToken: a.idToken);
+      final c = await _auth.signInWithCredential(cred);
+      await _enter(c.user!);
+      return null;
+    } catch (e) {
+      return 'Google sign-in failed: ${friendly(e)}';
+    }
+  }
+
+  Future<String?> sendReset(String email) async {
+    try {
+      await _auth.sendPasswordResetEmail(email: email.trim());
+      return null;
+    } catch (e) {
+      return friendly(e);
+    }
+  }
+
+  Future<void> logout() async {
+    await _save();
+    _inboxSub?.cancel();
+    try { await GoogleSignIn().signOut(); } catch (_) {}
+    await _auth.signOut();
+    loggedIn = false;
+    uid = '';
+    user = {};
+    projects = []; tasks = []; files = []; inbox = []; notices = []; chat = []; activity = []; team = [];
+    notifyListeners();
+  }
+
+  Future<void> updateProfile(String name, String role) async {
+    final oldName = user['name'] ?? '';
+    user = {'name': name, 'email': user['email'] ?? '', 'role': role};
+    for (final f in files) {
+      if (f.owner == oldName) f.owner = name;
+    }
+    if (team.isNotEmpty) team[0] = Member(name, role, user['email']!, team[0].tasks, team[0].projects, team[0].files, uid: uid);
+    try {
+      await _auth.currentUser?.updateDisplayName(name);
+      await _db.collection('users').doc(uid).set({'name': name, 'role': role}, SetOptions(merge: true));
+    } catch (_) {}
+    await _save();
+    notifyListeners();
+  }
+
+  /// Find a registered Tasker user by email.
+  Future<Member?> findUser(String email) async {
+    final q = await _db.collection('users').where('emailLower', isEqualTo: email.trim().toLowerCase()).limit(1).get();
+    if (q.docs.isEmpty) return null;
+    final d = q.docs.first;
+    return Member(d['name'] ?? '', d['role'] ?? 'Team member', d['email'] ?? email, 0, 0, 0, uid: d.id);
+  }
+
+  /// Publish a file's metadata to a teammate's inbox.
+  Future<void> shareToInbox(FileItem f, Member to, String perm) async {
+    await _db.collection('inbox').doc(to.uid).collection('files').doc(f.id).set({
+      'name': f.name, 'type': f.type, 'size': f.size, 'perm': perm,
+      'ownerName': user['name'], 'ownerUid': uid, 'sharedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  Future<void> unshareFromInbox(FileItem f, String toUid) async {
+    await _db.collection('inbox').doc(toUid).collection('files').doc(f.id).delete();
+  }
+
+  FileItem? fileById(String id) {
+    for (final f in [...files, ...inbox]) {
+      if (f.id == id) return f;
+    }
+    return null;
   }
 
   /// Apply a change, persist it and rebuild listeners.
@@ -334,14 +351,13 @@ class AppStore extends ChangeNotifier {
   }
 
   bool setting(String key) => settings[key] == true;
+
+  /// Delete this device's local copy of the app data (cloud copy stays).
   Future<void> resetAll() async {
-    await _p.clear();
-    accounts = {};
-    projects = []; tasks = []; files = []; notices = []; chat = []; activity = []; team = []; user = {};
-    current = '';
-    loggedIn = false;
-    onboarded = false;
-    await load();
+    final keep = uid;
+    projects = []; tasks = []; files = []; notices = []; chat = []; activity = [];
+    team = [Member(user['name'] ?? '', user['role'] ?? 'Team member', user['email'] ?? '', 0, 0, 0, uid: keep)];
+    await _save();
     notifyListeners();
   }
 }

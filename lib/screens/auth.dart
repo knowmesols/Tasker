@@ -113,50 +113,35 @@ class _LoginState extends State<LoginScreen> {
   final email = TextEditingController();
   final pass = TextEditingController();
   String? error;
+  bool busy = false;
 
-  void _login() {
+  Future<void> _login() async {
     if (!_validEmail(email.text) || pass.text.length < 6) {
       setState(() => error = 'Enter a valid email and a password of at least 6 characters.');
       return;
     }
-    final err = store.login(email.text, pass.text);
+    setState(() { busy = true; error = null; });
+    final err = await store.login(email.text, pass.text);
+    if (!mounted) return;
     if (err != null) {
-      setState(() => error = err);
+      setState(() { busy = false; error = err; });
       return;
     }
     Navigator.of(context).pushNamedAndRemoveUntil('/loading', (r) => false);
   }
 
   Future<void> _socialSignIn(String provider) async {
-    final n = TextEditingController();
-    final e = TextEditingController();
-    String? err;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (c) => StatefulBuilder(
-        builder: (c, setD) => AlertDialog(
-          title: Text('Continue with $provider', style: ts(16, w: FontWeight.w600)),
-          content: Column(mainAxisSize: MainAxisSize.min, children: [
-            TextField(controller: n, decoration: const InputDecoration(labelText: 'Your name')),
-            TextField(controller: e, keyboardType: TextInputType.emailAddress, decoration: InputDecoration(labelText: '$provider account email')),
-            if (err != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(err!, style: ts(12, color: C.errFg))),
-          ]),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
-            TextButton(
-              onPressed: () {
-                if (!_validEmail(e.text)) { setD(() => err = 'Enter a valid email address.'); return; }
-                Navigator.pop(c, true);
-              },
-              child: const Text('Continue'),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (ok != true || !mounted) return;
-    final nm = n.text.trim().isEmpty ? e.text.trim().split('@').first : n.text.trim();
-    store.socialSignIn(nm, e.text);
+    if (provider != 'Google') {
+      setState(() => error = 'Microsoft sign-in is not set up yet. Use Google or email.');
+      return;
+    }
+    setState(() { busy = true; error = null; });
+    final err = await store.googleSignIn();
+    if (!mounted) return;
+    if (err != null) {
+      setState(() { busy = false; error = err == 'cancelled' ? null : err; });
+      return;
+    }
     Navigator.of(context).pushNamedAndRemoveUntil('/loading', (r) => false);
   }
 
@@ -204,7 +189,7 @@ class _LoginState extends State<LoginScreen> {
           child: TextButton(onPressed: () => go(context, '/forgot'), child: Text('Forgot password?', style: ts(13, w: FontWeight.w500, color: C.dark))),
         ),
         if (error != null) ...[ErrorBanner(error!), gap12],
-        PrimaryBtn('Log in', onTap: _login),
+        PrimaryBtn(busy ? 'Please wait...' : 'Log in', onTap: busy ? null : _login),
         gap20,
         Row(children: [
           const Expanded(child: Divider(color: C.border)),
@@ -290,7 +275,9 @@ class _RegisterState extends State<RegisterScreen> {
     return RegExp(r'[0-9]').hasMatch(p) && RegExp(r'[A-Z]').hasMatch(p) ? 'Strong' : 'Fair';
   }
 
-  void _submit() {
+  bool busy = false;
+
+  Future<void> _submit() async {
     String? err;
     if (name.text.trim().length < 2) {
       err = 'Enter your full name.';
@@ -305,9 +292,11 @@ class _RegisterState extends State<RegisterScreen> {
       setState(() => error = err);
       return;
     }
-    final regErr = store.register(name.text, email.text, pass.text);
+    setState(() { busy = true; error = null; });
+    final regErr = await store.register(name.text, email.text, pass.text);
+    if (!mounted) return;
     if (regErr != null) {
-      setState(() => error = regErr);
+      setState(() { busy = false; error = regErr; });
       return;
     }
     Navigator.of(context).pushNamedAndRemoveUntil('/loading', (r) => false);
@@ -350,7 +339,7 @@ class _RegisterState extends State<RegisterScreen> {
         ),
         gap16,
         if (error != null) ...[ErrorBanner(error!), gap12],
-        PrimaryBtn('Sign up', onTap: _submit),
+        PrimaryBtn(busy ? 'Please wait...' : 'Sign up', onTap: busy ? null : _submit),
         gap16,
         Center(
           child: GestureDetector(
@@ -390,7 +379,7 @@ class _ForgotState extends State<ForgotScreen> {
         Text(sent ? 'Check your email' : 'Forgot password?', style: ts(26, w: FontWeight.w600)),
         const SizedBox(height: 6),
         Text(
-          sent ? 'We sent a reset link to ${email.text.trim()}. It expires in 30 minutes.' : 'Enter the email you signed up with and we will send you a link to reset it.',
+          sent ? 'We sent a reset link to ${email.text.trim()}. Check your spam folder if you don't see it.' : 'Enter the email you signed up with and we will send you a link to reset it.',
           style: ts(14, color: C.grey, h: 1.5),
         ),
         gap20,
@@ -398,13 +387,15 @@ class _ForgotState extends State<ForgotScreen> {
           Field('Email', email, hint: 'you@example.com', keyboard: TextInputType.emailAddress),
           gap16,
           if (error != null) ...[ErrorBanner(error!), gap12],
-          PrimaryBtn('Send reset link', onTap: () {
+          PrimaryBtn('Send reset link', onTap: () async {
             if (email.text.trim().isEmpty) {
               setState(() => error = 'Enter your email address.');
             } else if (!_validEmail(email.text)) {
               setState(() => error = 'That does not look like a valid email.');
             } else {
-              setState(() { sent = true; error = null; });
+              final err = await store.sendReset(email.text);
+              if (!mounted) return;
+              setState(() { sent = err == null; error = err; });
             }
           }),
         ] else ...[

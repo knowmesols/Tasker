@@ -34,10 +34,7 @@ class _FilesState extends State<FilesScreen> {
     return ListenableBuilder(
       listenable: store,
       builder: (context, _) {
-        var list = store.files.where((f) {
-          final mine = f.owner == _me;
-          final sharedWithMe = !mine && f.shared.containsKey(_me);
-          if (tab == 'My files' ? !mine : !sharedWithMe) return false;
+        var list = (tab == 'My files' ? store.files : store.inbox).where((f) {
           if (kind != 'All' && f.type != kind) return false;
           if (q.isNotEmpty && !f.name.toLowerCase().contains(q.toLowerCase())) return false;
           return true;
@@ -278,7 +275,8 @@ class ShareScreen extends StatefulWidget {
 }
 
 class _ShareState extends State<ShareScreen> {
-  late FileItem f = store.files.firstWhere((e) => e.id == widget.fileId);
+  late FileItem f = store.fileById(widget.fileId)!;
+  late Set<String> before = f.shared.keys.toSet();
   late Set<String> chosen = f.shared.keys.toSet();
   late String perm = 'edit';
   String expiry = 'Never';
@@ -308,7 +306,7 @@ class _ShareState extends State<ShareScreen> {
     }
     return Screen(
       title: 'Share File',
-      bottom: PrimaryBtn(chosen.isEmpty ? 'Share' : 'Share with ${chosen.length} ${chosen.length == 1 ? 'person' : 'people'}', onTap: () {
+      bottom: PrimaryBtn(chosen.isEmpty ? 'Share' : 'Share with ${chosen.length} ${chosen.length == 1 ? 'person' : 'people'}', onTap: () async {
         if (chosen.isEmpty) {
           setState(() => tried = true);
           return;
@@ -318,7 +316,18 @@ class _ShareState extends State<ShareScreen> {
           f.shared.removeWhere((k, v) => !chosen.contains(k));
           store.activity.insert(0, {'who': _me, 'what': 'shared ${f.name}', 'when': 'Just now'});
         });
-        setState(() => sent = true);
+        for (final m in store.team) {
+          if (m.uid.isEmpty || m.uid == store.uid) continue;
+          try {
+            if (chosen.contains(m.name)) {
+              await store.shareToInbox(f, m, perm);
+            } else if (before.contains(m.name)) {
+              await store.unshareFromInbox(f, m.uid);
+            }
+          } catch (_) {}
+        }
+        before = chosen.toSet();
+        if (mounted) setState(() => sent = true);
       }),
       body: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Card2(child: Row(children: [typeTile(f.type), const SizedBox(width: 12), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(f.name, style: ts(14, w: FontWeight.w500, color: _fg())), Text(f.size, style: ts(11, color: C.grey))]))])),
@@ -396,16 +405,16 @@ class _FileDetailsState extends State<FileDetailsScreen> {
     return ListenableBuilder(
       listenable: store,
       builder: (context, _) {
-        final matches = store.files.where((e) => e.id == widget.fileId);
-        if (matches.isEmpty) return const Screen(title: 'File Details', body: Text('This file no longer exists.'));
-        final f = matches.first;
-        final mine = f.owner == _me;
+        final f0 = store.fileById(widget.fileId);
+        if (f0 == null) return const Screen(title: 'File Details', body: Text('This file no longer exists.'));
+        final f = f0;
+        final mine = store.files.any((e) => e.id == f.id);
         return Screen(
           title: 'File Details',
           bottom: Row(children: [
             SizedBox(width: 120, child: PrimaryBtn('Open', secondary: true, onTap: () async {
               if (f.path.isEmpty || !File(f.path).existsSync()) {
-                toast(context, 'This is a sample file with no attachment.');
+                toast(context, mine ? 'No file is attached to this item.' : 'Files are stored on the owner\'s phone, so only its details are shared.');
                 return;
               }
               setState(() => saved = true);
