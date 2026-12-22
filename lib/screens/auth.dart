@@ -151,7 +151,7 @@ class _OnboardingState extends State<OnboardingScreen> {
                   duration: const Duration(milliseconds: 200),
                   margin: const EdgeInsets.symmetric(horizontal: 4),
                   width: k == i ? 24 : 8, height: 8,
-                  decoration: BoxDecoration(color: k == i ? C.primary : const Color(0xFF9FD3D8), borderRadius: BorderRadius.circular(4)),
+                  decoration: BoxDecoration(color: k == i ? C.primary : const Color(0xFFA7D9B4), borderRadius: BorderRadius.circular(4)),
                 ),
             ]),
           ]),
@@ -385,7 +385,7 @@ class _RegisterState extends State<RegisterScreen> {
         gap8,
         Row(children: [
           for (var k = 0; k < 3; k++)
-            Expanded(child: Container(height: 4, margin: const EdgeInsets.only(right: 6), decoration: BoxDecoration(color: k < bars ? C.icon : const Color(0xFFD6E8EA), borderRadius: BorderRadius.circular(2)))),
+            Expanded(child: Container(height: 4, margin: const EdgeInsets.only(right: 6), decoration: BoxDecoration(color: k < bars ? C.icon : const Color(0xFFD5E8DA), borderRadius: BorderRadius.circular(2)))),
           SizedBox(width: 50, child: Text(s, textAlign: TextAlign.right, style: ts(11, color: C.grey))),
         ]),
         gap12,

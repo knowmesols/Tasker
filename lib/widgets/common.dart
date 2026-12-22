@@ -9,7 +9,7 @@ class Bg extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final dark = store.themeMode == 'Dark';
-    if (dark) return Container(color: const Color(0xFF0E1D20), child: child);
+    if (dark) return Container(color: const Color(0xFF0B1A10), child: child);
     return Container(
       decoration: const BoxDecoration(color: Colors.white),
       child: Stack(children: [
@@ -95,7 +95,7 @@ class Card2 extends StatelessWidget {
     final dark = store.themeMode == 'Dark';
     return Container(
       decoration: BoxDecoration(
-        color: color ?? (dark ? const Color(0xFF16302F) : Colors.white),
+        color: color ?? (dark ? const Color(0xFF14301F) : Colors.white),
         borderRadius: BorderRadius.circular(16),
         boxShadow: softShadow(),
       ),
@@ -121,7 +121,7 @@ class PrimaryBtn extends StatelessWidget {
       height: 52,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(18),
-        boxShadow: (secondary || danger) ? null : [const BoxShadow(color: Color(0x8C087F89), blurRadius: 24, offset: Offset(0, 14), spreadRadius: -10)],
+        boxShadow: (secondary || danger) ? null : [const BoxShadow(color: Color(0x8C16A34A), blurRadius: 24, offset: Offset(0, 14), spreadRadius: -10)],
       ),
       child: Material(
         color: bg,
@@ -208,7 +208,7 @@ class _PwFieldState extends State<PwField> {
           hintText: widget.hint,
           hintStyle: ts(14, color: C.off),
           filled: true,
-          fillColor: dark ? const Color(0xFF16302F) : Colors.white,
+          fillColor: dark ? const Color(0xFF14301F) : Colors.white,
           contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
           enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: C.border)),
           focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: C.primary, width: 2)),
@@ -358,7 +358,7 @@ class AppNav extends StatelessWidget {
               onTap: () => go(context, '/add-project'),
               child: Container(
                 width: 48, height: 48,
-                decoration: BoxDecoration(color: C.primary, shape: BoxShape.circle, boxShadow: const [BoxShadow(color: Color(0xA6087F89), blurRadius: 20, offset: Offset(0, 10), spreadRadius: -6)]),
+                decoration: BoxDecoration(color: C.primary, shape: BoxShape.circle, boxShadow: const [BoxShadow(color: Color(0xA616A34A), blurRadius: 20, offset: Offset(0, 10), spreadRadius: -6)]),
                 child: const Icon(Icons.add_rounded, color: Colors.white, size: 26),
               ),
             ),

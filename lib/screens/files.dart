@@ -10,7 +10,7 @@ import '../theme.dart';
 import '../widgets/common.dart';
 
 Color _fg() => store.themeMode == 'Dark' ? Colors.white : C.text;
-Color _typeBg(String t) => t == 'PDF' ? const Color(0xFFFFE0EE) : t == 'FIG' ? const Color(0xFFDDF7F8) : const Color(0xFFD2F2F4);
+Color _typeBg(String t) => t == 'PDF' ? const Color(0xFFFFE0EE) : t == 'FIG' ? const Color(0xFFDCFCE7) : const Color(0xFFD1F5DB);
 Color _typeFg(String t) => t == 'PDF' ? const Color(0xFFB0235F) : C.okFg;
 String get _me => store.user['name'] ?? 'You';
 
@@ -210,7 +210,7 @@ class _UploadState extends State<UploadScreen> {
       body: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Container(
           padding: const EdgeInsets.fromLTRB(16, 24, 16, 20),
-          decoration: BoxDecoration(color: Colors.white.withOpacity(0.75), border: Border.all(color: const Color(0xFF5ED0D8), width: 2), borderRadius: BorderRadius.circular(20)),
+          decoration: BoxDecoration(color: Colors.white.withOpacity(0.75), border: Border.all(color: const Color(0xFF86D99F), width: 2), borderRadius: BorderRadius.circular(20)),
           child: Column(children: [
             Container(width: 52, height: 52, decoration: BoxDecoration(color: C.light, borderRadius: BorderRadius.circular(16)), child: const Icon(Icons.upload_rounded, color: C.dark, size: 26)),
             gap8,

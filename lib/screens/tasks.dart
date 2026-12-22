@@ -95,7 +95,7 @@ class _TodayState extends State<TodayScreen> {
                       const SizedBox(height: 5),
                       Text(t.title, style: ts(15, w: FontWeight.w500, color: _fg())),
                       const SizedBox(height: 9),
-                      Row(children: [const Icon(Icons.access_time_filled_rounded, size: 13, color: Color(0xFF5ED0D8)), const SizedBox(width: 6), Text(t.time, style: ts(12, color: const Color(0xFF0B7F89)))]),
+                      Row(children: [const Icon(Icons.access_time_filled_rounded, size: 13, color: Color(0xFF86D99F)), const SizedBox(width: 6), Text(t.time, style: ts(12, color: const Color(0xFF15803D)))]),
                     ]),
                   ),
                   statusBadge(t.status),
@@ -161,7 +161,7 @@ class _CalendarState extends State<CalendarScreen> {
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text(t.title, style: ts(14, w: FontWeight.w500, color: _fg())),
                     const SizedBox(height: 4),
-                    Text(t.time, style: ts(11, color: const Color(0xFF0B7F89))),
+                    Text(t.time, style: ts(11, color: const Color(0xFF15803D))),
                   ]),
                 ),
                 statusBadge(t.status),
@@ -237,7 +237,7 @@ class TaskDetailsScreen extends StatelessWidget {
                 const SizedBox(height: 6),
                 Text(t.title, style: ts(20, w: FontWeight.w600, color: _fg())),
                 gap12,
-                Row(children: [statusBadge(t.status), const SizedBox(width: 8), const Badge2('Today', Color(0xFFDDF7F8), C.okFg)]),
+                Row(children: [statusBadge(t.status), const SizedBox(width: 8), const Badge2('Today', Color(0xFFDCFCE7), C.okFg)]),
                 gap16,
                 Row(children: [
                   Expanded(child: _kv('Time', t.time)),
@@ -442,13 +442,13 @@ class DropField<T> extends StatelessWidget {
       Container(
         height: 52,
         padding: const EdgeInsets.symmetric(horizontal: 14),
-        decoration: BoxDecoration(color: dark ? const Color(0xFF16302F) : Colors.white, border: Border.all(color: C.border), borderRadius: BorderRadius.circular(14)),
+        decoration: BoxDecoration(color: dark ? const Color(0xFF14301F) : Colors.white, border: Border.all(color: C.border), borderRadius: BorderRadius.circular(14)),
         child: DropdownButtonHideUnderline(
           child: DropdownButton<T>(
             value: items.containsKey(value) ? value : null,
             isExpanded: true,
             icon: const Icon(Icons.keyboard_arrow_down_rounded, color: C.grey),
-            dropdownColor: dark ? const Color(0xFF16302F) : Colors.white,
+            dropdownColor: dark ? const Color(0xFF14301F) : Colors.white,
             style: ts(14, color: dark ? Colors.white : C.text),
             items: [for (final e in items.entries) DropdownMenuItem<T>(value: e.key, child: Text(e.value, overflow: TextOverflow.ellipsis))],
             onChanged: (v) {

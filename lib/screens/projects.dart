@@ -215,7 +215,7 @@ class ProjectScreen extends StatelessWidget {
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text(t.title, style: ts(14, w: FontWeight.w500, color: _fg())),
                       const SizedBox(height: 4),
-                      Text(t.time, style: ts(11, color: const Color(0xFF0B7F89))),
+                      Text(t.time, style: ts(11, color: const Color(0xFF15803D))),
                     ]),
                   ),
                   statusBadge(t.status),

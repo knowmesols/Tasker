@@ -4,7 +4,7 @@ import '../store.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 
-Color tileFor(int i) => const [Color(0xFFFFE0EE), Color(0xFFDDF7F8), Color(0xFFFFE8D2), Color(0xFFFFF3B8), Color(0xFFE3F0FF)][i % 5];
+Color tileFor(int i) => const [Color(0xFFFFE0EE), Color(0xFFDCFCE7), Color(0xFFFFE8D2), Color(0xFFFFF3B8), Color(0xFFE3F0FF)][i % 5];
 Color accentFor(int i) => const [Color(0xFFFF4F9A), C.icon, Color(0xFFFF8A1F), Color(0xFFE0A800), Color(0xFF0A84FF)][i % 5];
 
 class HomeScreen extends StatelessWidget {
@@ -52,7 +52,7 @@ class HomeScreen extends StatelessWidget {
             Container(
               height: 146,
               padding: const EdgeInsets.all(22),
-              decoration: BoxDecoration(color: C.primary, borderRadius: BorderRadius.circular(24), boxShadow: const [BoxShadow(color: Color(0x99087F89), blurRadius: 30, offset: Offset(0, 18), spreadRadius: -18)]),
+              decoration: BoxDecoration(color: C.primary, borderRadius: BorderRadius.circular(24), boxShadow: const [BoxShadow(color: Color(0x9916A34A), blurRadius: 30, offset: Offset(0, 18), spreadRadius: -18)]),
               child: Row(children: [
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -63,7 +63,7 @@ class HomeScreen extends StatelessWidget {
                       child: Container(
                         height: 34, width: 111,
                         alignment: Alignment.center,
-                        decoration: BoxDecoration(color: const Color(0xFFE8FBFC), borderRadius: BorderRadius.circular(10)),
+                        decoration: BoxDecoration(color: const Color(0xFFECFDF2), borderRadius: BorderRadius.circular(10)),
                         child: Text('View Task', style: ts(13, w: FontWeight.w600, color: C.dark)),
                       ),
                     ),
