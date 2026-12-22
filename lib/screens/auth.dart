@@ -6,6 +6,70 @@ import '../widgets/common.dart';
 
 bool _validEmail(String e) => RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(e.trim());
 
+class AppLogo extends StatelessWidget {
+  final double size;
+  const AppLogo({super.key, this.size = 64});
+  @override
+  Widget build(BuildContext context) => Image.asset('assets/app_logo.png', width: size, height: size);
+}
+
+class SplashScreen extends StatefulWidget {
+  const SplashScreen({super.key});
+  @override
+  State<SplashScreen> createState() => _SplashState();
+}
+
+class _SplashState extends State<SplashScreen> with SingleTickerProviderStateMixin {
+  late final AnimationController ctl = AnimationController(vsync: this, duration: const Duration(milliseconds: 900))..forward();
+  Timer? t;
+  @override
+  void initState() {
+    super.initState();
+    t = Timer(const Duration(milliseconds: 2000), () {
+      if (!mounted) return;
+      final next = store.loggedIn ? '/home' : (store.onboarded ? '/login' : '/welcome');
+      Navigator.of(context).pushReplacementNamed(next);
+    });
+  }
+
+  @override
+  void dispose() {
+    t?.cancel();
+    ctl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final a = CurvedAnimation(parent: ctl, curve: Curves.easeOutBack);
+    return Scaffold(
+      backgroundColor: C.primary,
+      body: SafeArea(
+        child: Column(children: [
+          Expanded(
+            child: Center(
+              child: FadeTransition(
+                opacity: CurvedAnimation(parent: ctl, curve: Curves.easeIn),
+                child: ScaleTransition(
+                  scale: Tween<double>(begin: 0.6, end: 1).animate(a),
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    const AppLogo(size: 120),
+                    const SizedBox(height: 20),
+                    Text('Tasker', style: ts(32, w: FontWeight.w700, color: Colors.white)),
+                    const SizedBox(height: 6),
+                    Text('Task Management & To-Do List', style: ts(13, color: Colors.white70)),
+                  ]),
+                ),
+              ),
+            ),
+          ),
+          Padding(padding: const EdgeInsets.only(bottom: 28), child: Text('KnowMe Sols', style: ts(13, w: FontWeight.w500, color: Colors.white70))),
+        ]),
+      ),
+    );
+  }
+}
+
 class WelcomeScreen extends StatelessWidget {
   const WelcomeScreen({super.key});
   @override
@@ -18,11 +82,7 @@ class WelcomeScreen extends StatelessWidget {
         const SizedBox(height: 16),
         Expanded(flex: 5, child: Image.asset('assets/illustration.jpg', fit: BoxFit.contain, color: Colors.white, colorBlendMode: BlendMode.multiply)),
         Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-          Container(
-            width: 26, height: 26,
-            decoration: BoxDecoration(color: C.primary, borderRadius: BorderRadius.circular(8)),
-            child: const Icon(Icons.check_rounded, color: Colors.white, size: 18),
-          ),
+          const AppLogo(size: 28),
           const SizedBox(width: 8),
           Text('Tasker', style: ts(18, w: FontWeight.w700, color: C.primary)),
         ]),
@@ -177,6 +237,8 @@ class _LoginState extends State<LoginScreen> {
           Text('Tasker', style: ts(24, w: FontWeight.w700, color: C.dark)),
         ]),
         gap20,
+        const AppLogo(size: 48),
+        gap12,
         Text('Welcome back', style: ts(26, w: FontWeight.w600)),
         const SizedBox(height: 6),
         Text("Log in to see today's tasks and your team's files.", style: ts(14, color: C.grey, h: 1.5)),
@@ -309,6 +371,8 @@ class _RegisterState extends State<RegisterScreen> {
     return Screen(
       title: '',
       body: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const AppLogo(size: 48),
+        gap12,
         Text('Create account', style: ts(26, w: FontWeight.w600)),
         const SizedBox(height: 6),
         Text('Plan projects and share files with your team.', style: ts(14, color: C.grey, h: 1.5)),

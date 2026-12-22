@@ -32,11 +32,12 @@ class TaskerApp extends StatelessWidget {
           title: 'Tasker',
           debugShowCheckedModeBanner: false,
           theme: buildTheme(dark),
-          initialRoute: store.loggedIn ? '/home' : (store.onboarded ? '/login' : '/welcome'),
+          initialRoute: '/splash',
           onGenerateRoute: (s) {
             final a = s.arguments;
             Widget w;
             switch (s.name) {
+              case '/splash': w = const SplashScreen(); break;
               case '/welcome': w = const WelcomeScreen(); break;
               case '/onboarding': w = const OnboardingScreen(); break;
               case '/login': w = const LoginScreen(); break;
