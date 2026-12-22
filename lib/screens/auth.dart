@@ -191,12 +191,8 @@ class _LoginState extends State<LoginScreen> {
   }
 
   Future<void> _socialSignIn(String provider) async {
-    if (provider != 'Google') {
-      setState(() => error = 'Microsoft sign-in is not set up yet. Use Google or email.');
-      return;
-    }
     setState(() { busy = true; error = null; });
-    final err = await store.googleSignIn();
+    final err = provider == 'Facebook' ? await store.facebookSignIn() : await store.googleSignIn();
     if (!mounted) return;
     if (err != null) {
       setState(() { busy = false; error = err == 'cancelled' ? null : err; });
@@ -262,7 +258,7 @@ class _LoginState extends State<LoginScreen> {
         Row(children: [
           _social('Google', const _GoogleG()),
           const SizedBox(width: 12),
-          _social('Microsoft', const _MsLogo()),
+          _social('Facebook', const _FbLogo()),
         ]),
         gap20,
         Center(
@@ -301,20 +297,15 @@ class _GPainter extends CustomPainter {
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
-class _MsLogo extends StatelessWidget {
-  const _MsLogo();
+class _FbLogo extends StatelessWidget {
+  const _FbLogo();
   @override
-  Widget build(BuildContext context) {
-    Widget sq(Color c) => Container(width: 9, height: 9, color: c);
-    return SizedBox(
-      width: 20, height: 20,
-      child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-        Row(mainAxisAlignment: MainAxisAlignment.center, children: [sq(const Color(0xFFF25022)), const SizedBox(width: 2), sq(const Color(0xFF7FBA00))]),
-        const SizedBox(height: 2),
-        Row(mainAxisAlignment: MainAxisAlignment.center, children: [sq(const Color(0xFF00A4EF)), const SizedBox(width: 2), sq(const Color(0xFFFFB900))]),
-      ]),
-    );
-  }
+  Widget build(BuildContext context) => Container(
+        width: 20, height: 20,
+        alignment: Alignment.center,
+        decoration: const BoxDecoration(color: Color(0xFF1877F2), shape: BoxShape.circle),
+        child: const Text('f', style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w800, height: 1.15)),
+      );
 }
 
 class RegisterScreen extends StatefulWidget {

@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter_facebook_auth/flutter_facebook_auth.dart';
+import 'package:http/http.dart' as http;
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -262,6 +264,58 @@ class AppStore extends ChangeNotifier {
       return null;
     } catch (e) {
       return 'Google sign-in failed: ${friendly(e)}';
+    }
+  }
+
+  Future<String?> facebookSignIn() async {
+    try {
+      final r = await FacebookAuth.instance.login(permissions: ['public_profile', 'email', 'user_friends']);
+      if (r.status == LoginStatus.cancelled) return 'cancelled';
+      if (r.status != LoginStatus.success || r.accessToken == null) return 'Facebook sign-in failed: ${r.message ?? r.status.name}';
+      final cred = FacebookAuthProvider.credential(r.accessToken!.tokenString);
+      final c = await _auth.signInWithCredential(cred);
+      await _enter(c.user!);
+      await _saveFbId();
+      return null;
+    } catch (e) {
+      return 'Facebook sign-in failed: ${friendly(e)}';
+    }
+  }
+
+  Future<void> _saveFbId() async {
+    try {
+      final d = await FacebookAuth.instance.getUserData(fields: 'id,name');
+      final id = d['id']?.toString();
+      if (id != null && uid.isNotEmpty) {
+        await _db.collection('users').doc(uid).set({'fbId': id}, SetOptions(merge: true));
+      }
+    } catch (_) {}
+  }
+
+  /// Facebook friends who also use Tasker (Facebook only reveals those). Returns (members, error).
+  Future<(List<Member>, String?)> facebookFriendsOnTasker() async {
+    try {
+      var tok = await FacebookAuth.instance.accessToken;
+      if (tok == null) {
+        final r = await FacebookAuth.instance.login(permissions: ['public_profile', 'user_friends']);
+        if (r.status == LoginStatus.cancelled) return (<Member>[], 'Facebook permission was not granted.');
+        if (r.status != LoginStatus.success) return (<Member>[], 'Facebook login failed: ${r.message ?? r.status.name}');
+        tok = r.accessToken;
+        await _saveFbId();
+      }
+      final res = await http.get(Uri.parse('https://graph.facebook.com/v19.0/me/friends?limit=200&access_token=${tok!.tokenString}'));
+      if (res.statusCode != 200) return (<Member>[], 'Facebook did not return your friends list (${res.statusCode}).');
+      final ids = [for (final f in (jsonDecode(res.body)['data'] as List)) f['id'].toString()];
+      final out = <Member>[];
+      for (var i = 0; i < ids.length; i += 30) {
+        final q = await _db.collection('users').where('fbId', whereIn: ids.sublist(i, i + 30 > ids.length ? ids.length : i + 30)).get();
+        for (final d in q.docs) {
+          out.add(Member(d['name'] ?? '', d['role'] ?? 'Team member', d['email'] ?? '', 0, 0, 0, uid: d.id));
+        }
+      }
+      return (out, null);
+    } catch (e) {
+      return (<Member>[], 'Could not load Facebook friends: ${friendly(e)}');
     }
   }
 

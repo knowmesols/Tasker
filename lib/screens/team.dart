@@ -108,7 +108,9 @@ class _InviteState extends State<InviteScreen> {
   final email = TextEditingController();
   String role = 'Member';
   String? error;
-  bool sent = false, busy = false;
+  bool sent = false, busy = false, fbBusy = false, fbLoaded = false;
+  List<Member> fbFriends = [];
+  String? fbError;
   String sentTo = '';
   @override
   Widget build(BuildContext context) {
@@ -165,6 +167,36 @@ class _InviteState extends State<InviteScreen> {
           store.update(() => store.team.add(m));
           setState(() { busy = false; sent = true; sentTo = found!.name; });
         }),
+        gap20,
+        Card2(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Container(width: 22, height: 22, alignment: Alignment.center, decoration: const BoxDecoration(color: Color(0xFF1877F2), shape: BoxShape.circle), child: const Text('f', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w800, height: 1.15))),
+              const SizedBox(width: 10),
+              Expanded(child: Text('Add from Facebook friends', style: ts(14, w: FontWeight.w600, color: _fg()))),
+            ]),
+            gap8,
+            Text('Facebook only shows friends who also use Tasker and signed in with Facebook.', style: ts(11, color: C.grey, h: 1.4)),
+            gap12,
+            if (!fbLoaded) PrimaryBtn(fbBusy ? 'Loading...' : 'Show Facebook friends', secondary: true, onTap: fbBusy ? null : () async {
+              setState(() { fbBusy = true; fbError = null; });
+              final res = await store.facebookFriendsOnTasker();
+              if (!mounted) return;
+              setState(() { fbBusy = false; fbLoaded = res.$2 == null; fbFriends = res.$1; fbError = res.$2; });
+            }),
+            if (fbError != null) ...[gap8, ErrorBanner(fbError!)],
+            if (fbLoaded && fbFriends.isEmpty) Text('None of your Facebook friends are on Tasker yet.', style: ts(12, color: C.grey)),
+            for (final f in fbFriends)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: CircleAvatar(backgroundColor: C.light, child: Text(f.initials, style: ts(12, w: FontWeight.w600))),
+                title: Text(f.name, style: ts(13, w: FontWeight.w500, color: _fg())),
+                trailing: store.team.any((m) => m.uid == f.uid)
+                    ? Text('Added', style: ts(11, color: C.grey))
+                    : SmallLink('Add', () => store.update(() => store.team.add(Member(f.name, role, f.email, 0, 0, 0, uid: f.uid)))),
+              ),
+          ]),
+        ),
       ]),
     );
   }

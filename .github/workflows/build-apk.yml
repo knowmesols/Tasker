@@ -27,6 +27,40 @@ jobs:
           sed -i '/id("org.jetbrains.kotlin.android")/a\    id("com.google.gms.google-services") version "4.4.2" apply false' android/settings.gradle.kts
           sed -i '/id("dev.flutter.flutter-gradle-plugin")/a\    id("com.google.gms.google-services")' android/app/build.gradle.kts
           grep -n "google" android/settings.gradle.kts android/app/build.gradle.kts
+      - name: Facebook login config
+        env:
+          FB_APP_ID: ${{ secrets.FB_APP_ID }}
+          FB_CLIENT_TOKEN: ${{ secrets.FB_CLIENT_TOKEN }}
+        run: |
+          FB_APP_ID="${FB_APP_ID:-000000000000000}"
+          FB_CLIENT_TOKEN="${FB_CLIENT_TOKEN:-00000000000000000000000000000000}"
+          cat > android/app/src/main/res/values/facebook.xml <<EOF
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <string name="facebook_app_id">$FB_APP_ID</string>
+              <string name="fb_login_protocol_scheme">fb$FB_APP_ID</string>
+              <string name="facebook_client_token">$FB_CLIENT_TOKEN</string>
+          </resources>
+          EOF
+          python3 - <<'PY'
+          p='android/app/src/main/AndroidManifest.xml'
+          s=open(p).read()
+          add="""
+              <meta-data android:name="com.facebook.sdk.ApplicationId" android:value="@string/facebook_app_id"/>
+              <meta-data android:name="com.facebook.sdk.ClientToken" android:value="@string/facebook_client_token"/>
+              <activity android:name="com.facebook.FacebookActivity" android:configChanges="keyboard|keyboardHidden|screenLayout|screenSize|orientation" android:label="Tasker"/>
+              <activity android:name="com.facebook.CustomTabActivity" android:exported="true">
+                  <intent-filter>
+                      <action android:name="android.intent.action.VIEW"/>
+                      <category android:name="android.intent.category.DEFAULT"/>
+                      <category android:name="android.intent.category.BROWSABLE"/>
+                      <data android:scheme="@string/fb_login_protocol_scheme"/>
+                  </intent-filter>
+              </activity>
+          """
+          s=s.replace("</application>",add+"</application>",1)
+          open(p,'w').write(s)
+          PY
       - name: Disable Android lint (plugin lint crash)
         run: |
           if [ -f android/build.gradle.kts ]; then
