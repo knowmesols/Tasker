@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import '../main.dart';
 import '../store.dart';
@@ -6,6 +7,17 @@ import '../widgets/common.dart';
 import 'home.dart';
 
 Color _fg() => store.themeMode == 'Dark' ? Colors.white : C.text;
+String presenceText(String peerUid) {
+  final on = store.isOnline(peerUid);
+  if (on == null) return '';
+  if (on) return 'Online';
+  final t = store.lastSeen(peerUid);
+  if (t == null) return 'Offline';
+  final h = t.hour % 12 == 0 ? 12 : t.hour % 12;
+  final mm = t.minute.toString().padLeft(2, '0');
+  return 'Last seen ${t.day}/${t.month} $h:$mm ${t.hour >= 12 ? 'PM' : 'AM'}';
+}
+
 final _emailRe = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
 
 class TeamScreen extends StatelessWidget {
@@ -20,7 +32,6 @@ class TeamScreen extends StatelessWidget {
       title: 'Team',
       back: false,
       nav: const AppNav(3),
-      trailing: IconButton(tooltip: 'Team chat', icon: Icon(Icons.chat_bubble_rounded, color: _fg()), onPressed: () => go(context, '/chat')),
       body: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         for (var i = 0; i < store.team.length; i++) ...[
           Card2(
@@ -32,9 +43,14 @@ class TeamScreen extends StatelessWidget {
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(i == 0 ? '${store.team[i].name} (You)' : store.team[i].name, style: ts(14, w: FontWeight.w600, color: _fg())),
                   Text(store.team[i].role, style: ts(12, color: C.grey)),
+                  if (i > 0 && presenceText(store.team[i].uid).isNotEmpty)
+                    Text(presenceText(store.team[i].uid), style: ts(11, color: store.isOnline(store.team[i].uid) == true ? C.primary : C.grey)),
                 ]),
               ),
-              Text('${store.team[i].tasks} tasks', style: ts(11, color: C.grey)),
+              if (i > 0 && store.team[i].uid.isNotEmpty)
+                IconButton(tooltip: 'Message', icon: const Icon(Icons.chat_bubble_outline_rounded, color: C.icon), onPressed: () => go(context, '/chat', args: store.team[i]))
+              else
+                Text('${store.team[i].tasks} tasks', style: ts(11, color: C.grey)),
             ]),
           ),
           gap12,
@@ -62,7 +78,7 @@ class _MemberState extends State<MemberScreen> {
     }
     if (i < 1) i = 1;
     final m = store.team[i];
-    return Screen(
+    return ListenableBuilder(listenable: store, builder: (context, _) => Screen(
       title: 'Member',
       body: Column(children: [
         Row(mainAxisAlignment: MainAxisAlignment.center, children: [
@@ -82,6 +98,7 @@ class _MemberState extends State<MemberScreen> {
         gap12,
         Text(m.name, style: ts(20, w: FontWeight.w600, color: _fg())),
         Text(m.role, style: ts(13, color: C.grey)),
+        if (presenceText(m.uid).isNotEmpty) Text(presenceText(m.uid), style: ts(12, color: store.isOnline(m.uid) == true ? C.primary : C.grey)),
         gap20,
         Row(children: [
           for (final s in [['Tasks', m.tasks], ['Projects', m.projects], ['Files', m.files]]) ...[
@@ -92,9 +109,9 @@ class _MemberState extends State<MemberScreen> {
         gap16,
         Card2(child: Row(children: [const Icon(Icons.mail_rounded, color: C.icon), const SizedBox(width: 12), Expanded(child: Text(m.email, style: ts(13, color: _fg())))])),
         gap20,
-        PrimaryBtn('Message', onTap: () => go(context, '/chat')),
+        if (m.uid.isNotEmpty) PrimaryBtn('Message', onTap: () => go(context, '/chat', args: m)),
       ]),
-    );
+    ));
   }
 }
 
@@ -106,9 +123,10 @@ class InviteScreen extends StatefulWidget {
 
 class _InviteState extends State<InviteScreen> {
   final email = TextEditingController();
+  final phone = TextEditingController();
   String role = 'Member';
   String? error;
-  bool sent = false, busy = false, fbBusy = false, fbLoaded = false;
+  bool sent = false, busy = false, phoneBusy = false, fbBusy = false, fbLoaded = false;
   List<Member> fbFriends = [];
   String? fbError;
   String sentTo = '';
@@ -146,6 +164,10 @@ class _InviteState extends State<InviteScreen> {
             setState(() => error = 'Enter a valid email address.');
             return;
           }
+          if (!store.setting('discEmail')) {
+            setState(() => error = 'Turn on "Discoverable by email" in Privacy to add teammates by email.');
+            return;
+          }
           if (store.team.any((m) => m.email.toLowerCase() == e.toLowerCase())) {
             setState(() => error = 'That person is already on your team.');
             return;
@@ -166,6 +188,26 @@ class _InviteState extends State<InviteScreen> {
           final m = Member(found.name, role, found.email, 0, 0, 0, uid: found.uid);
           store.update(() => store.team.add(m));
           setState(() { busy = false; sent = true; sentTo = found!.name; });
+        }),
+        gap20,
+        Field('Or contact number', phone, hint: '+92 300 1234567', keyboard: TextInputType.phone),
+        gap12,
+        PrimaryBtn(phoneBusy ? 'Looking up...' : 'Add by number', secondary: true, onTap: phoneBusy ? null : () async {
+          final n = AppStore.normPhone(phone.text);
+          if (n.length < 8) { setState(() => error = 'Enter the number with country code, e.g. +92 300 1234567.'); return; }
+          if (!store.setting('discPhone')) { setState(() => error = 'Turn on "Discoverable by contact no." in Privacy to add teammates by number.'); return; }
+          setState(() { phoneBusy = true; error = null; });
+          Member? found;
+          try { found = await store.findByPhone(phone.text); } catch (_) {
+            if (mounted) setState(() { phoneBusy = false; error = 'Could not reach the server. Check your connection.'; });
+            return;
+          }
+          if (!mounted) return;
+          if (found == null) { setState(() { phoneBusy = false; error = 'No Tasker user can be found with that number.'; }); return; }
+          if (store.team.any((m) => m.uid == found!.uid)) { setState(() { phoneBusy = false; error = 'That person is already on your team.'; }); return; }
+          final m = Member(found.name, role, found.email, 0, 0, 0, uid: found.uid);
+          store.update(() => store.team.add(m));
+          setState(() { phoneBusy = false; sent = true; sentTo = found!.name; });
         }),
         gap20,
         Card2(
@@ -203,49 +245,85 @@ class _InviteState extends State<InviteScreen> {
 }
 
 class ChatScreen extends StatefulWidget {
-  const ChatScreen({super.key});
+  final Member peer;
+  const ChatScreen({super.key, required this.peer});
   @override
   State<ChatScreen> createState() => _ChatState();
 }
 
 class _ChatState extends State<ChatScreen> {
   final ctl = TextEditingController();
+  @override
+  void initState() {
+    super.initState();
+    store.openChat(widget.peer.uid).catchError((_) {});
+  }
+
   void _send() {
     final t = ctl.text.trim();
     if (t.isEmpty) return;
-    final n = TimeOfDay.now();
-    store.update(() => store.chat.add({'who': 'You', 'text': t, 'time': n.format(context)}));
+    store.sendMessage(widget.peer.uid, t);
     ctl.clear();
+  }
+
+  String _time(Timestamp? t) {
+    if (t == null) return '';
+    final d = t.toDate();
+    final h = d.hour % 12 == 0 ? 12 : d.hour % 12;
+    return '$h:${d.minute.toString().padLeft(2, '0')} ${d.hour >= 12 ? 'PM' : 'AM'}';
   }
 
   @override
   Widget build(BuildContext context) {
+    final peer = widget.peer;
     return ListenableBuilder(
       listenable: store,
-      builder: (context, _) => Screen(
-        title: 'Team chat',
-        bottom: Row(children: [
-          Expanded(child: TextField(controller: ctl, onSubmitted: (_) => _send(), style: ts(14), decoration: InputDecoration(hintText: 'Message the team', filled: true, fillColor: Colors.white, contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12), border: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: const BorderSide(color: C.border))))),
-          const SizedBox(width: 8),
-          IconButton.filled(tooltip: 'Send', style: IconButton.styleFrom(backgroundColor: C.primary), onPressed: _send, icon: const Icon(Icons.send_rounded, color: Colors.white)),
-        ]),
-        body: Column(children: [
-          for (final c in store.chat)
-            Align(
-              alignment: c['who'] == 'You' ? Alignment.centerRight : Alignment.centerLeft,
-              child: Container(
-                constraints: const BoxConstraints(maxWidth: 270),
-                margin: const EdgeInsets.only(bottom: 10),
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                decoration: BoxDecoration(color: c['who'] == 'You' ? C.primary : Colors.white, borderRadius: BorderRadius.circular(18)),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  if (c['who'] != 'You') Text(c['who']!, style: ts(11, w: FontWeight.w600, color: C.primary)),
-                  Text(c['text']!, style: ts(13, color: c['who'] == 'You' ? Colors.white : C.text, h: 1.4)),
-                  const SizedBox(height: 2),
-                  Text(c['time'] ?? '', style: ts(10, color: c['who'] == 'You' ? Colors.white70 : C.grey)),
-                ]),
-              ),
-            ),
+      builder: (context, _) {
+        final status = presenceText(peer.uid);
+        return Screen(
+          title: status.isEmpty ? peer.name : '${peer.name} · $status',
+          bottom: Row(children: [
+            Expanded(child: TextField(controller: ctl, onSubmitted: (_) => _send(), style: ts(14), decoration: InputDecoration(hintText: 'Message ${peer.name}', filled: true, fillColor: Colors.white, contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12), border: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: const BorderSide(color: C.border))))),
+            const SizedBox(width: 8),
+            IconButton.filled(tooltip: 'Send', style: IconButton.styleFrom(backgroundColor: C.primary), onPressed: _send, icon: const Icon(Icons.send_rounded, color: Colors.white)),
+          ]),
+          body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+            stream: store.chatStream(peer.uid),
+            builder: (context, snap) {
+              if (snap.hasError) return Text('Could not load messages. Check your connection.', style: ts(13, color: C.grey));
+              final docs = snap.data?.docs ?? [];
+              if (docs.isNotEmpty) WidgetsBinding.instance.addPostFrameCallback((_) => store.markRead(peer.uid, docs));
+              if (docs.isEmpty) return Padding(padding: const EdgeInsets.only(top: 40), child: Center(child: Text('No messages yet. Say hello!', style: ts(13, color: C.grey))));
+              return Column(children: [
+                for (final d in docs) _bubble(d.data()),
+              ]);
+            },
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _bubble(Map<String, dynamic> m) {
+    final mine = m['from'] == store.uid;
+    final read = mine && store.setting('read') && m['readAt'] != null;
+    return Align(
+      alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 270),
+        margin: const EdgeInsets.only(bottom: 10),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        decoration: BoxDecoration(color: mine ? C.primary : Colors.white, borderRadius: BorderRadius.circular(18)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+          Align(alignment: Alignment.centerLeft, child: Text('${m['text']}', style: ts(13, color: mine ? Colors.white : C.text, h: 1.4))),
+          const SizedBox(height: 2),
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            Text(_time(m['ts'] as Timestamp?), style: ts(10, color: mine ? Colors.white70 : C.grey)),
+            if (mine) ...[
+              const SizedBox(width: 4),
+              Icon(m['ts'] == null ? Icons.access_time_rounded : (read ? Icons.done_all_rounded : Icons.done_rounded), size: 14, color: read ? const Color(0xFF7DD3FC) : Colors.white70),
+            ],
+          ]),
         ]),
       ),
     );

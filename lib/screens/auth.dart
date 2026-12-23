@@ -224,17 +224,11 @@ class _LoginState extends State<LoginScreen> {
       body: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         const SizedBox(height: 8),
         Row(children: [
-          Container(
-            width: 40, height: 40,
-            decoration: BoxDecoration(color: C.primary, borderRadius: BorderRadius.circular(12)),
-            child: const Icon(Icons.check_rounded, color: Colors.white),
-          ),
+          const AppLogo(size: 44),
           const SizedBox(width: 10),
-          Text('Tasker', style: ts(24, w: FontWeight.w700, color: C.dark)),
+          Text('Tasker', style: ts(26, w: FontWeight.w700, color: C.dark)),
         ]),
         gap20,
-        const AppLogo(size: 48),
-        gap12,
         Text('Welcome back', style: ts(26, w: FontWeight.w600)),
         const SizedBox(height: 6),
         Text("Log in to see today's tasks and your team's files.", style: ts(14, color: C.grey, h: 1.5)),

@@ -10,11 +10,19 @@ import 'screens/files.dart';
 import 'screens/team.dart';
 import 'screens/misc.dart';
 
+class _Lifecycle with WidgetsBindingObserver {
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    store.setPresence(state == AppLifecycleState.resumed);
+  }
+}
+
 final AppStore store = AppStore();
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp();
+  WidgetsBinding.instance.addObserver(_Lifecycle());
   await store.load();
   runApp(const TaskerApp());
 }
@@ -63,7 +71,7 @@ class TaskerApp extends StatelessWidget {
               case '/team': w = const TeamScreen(); break;
               case '/member': w = MemberScreen(initial: (a as int?) ?? 1); break;
               case '/invite': w = const InviteScreen(); break;
-              case '/chat': w = const ChatScreen(); break;
+              case '/chat': w = ChatScreen(peer: a as Member); break;
               case '/search': w = const SearchScreen(); break;
               case '/settings': w = const SettingsScreen(); break;
               case '/edit-profile': w = const EditProfileScreen(); break;

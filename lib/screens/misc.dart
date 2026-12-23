@@ -63,7 +63,7 @@ class NotifSettingsScreen extends StatelessWidget {
   const NotifSettingsScreen({super.key});
   @override
   Widget build(BuildContext context) {
-    Widget sw(String label, String hint, String key) => SwitchRow(label, hint, store.setting(key), (v) => store.update(() => store.settings[key] = v));
+    Widget sw(String label, String hint, String key) => SwitchRow(label, hint, store.setting(key), (v) { store.update(() => store.settings[key] = v); store.setPresence(true); });
     return ListenableBuilder(
       listenable: store,
       builder: (context, _) => Screen(
@@ -198,6 +198,7 @@ class EditProfileScreen extends StatefulWidget {
 class _EditProfileState extends State<EditProfileScreen> {
   late final name = TextEditingController(text: store.user['name']);
   late final role = TextEditingController(text: store.user['role']);
+  late final phone = TextEditingController(text: store.user['phone'] ?? '');
   String? error;
   @override
   Widget build(BuildContext context) {
@@ -209,10 +210,13 @@ class _EditProfileState extends State<EditProfileScreen> {
         Field('Full name', name), gap16,
         Text('Email: ${store.user['email']}', style: ts(13, color: C.grey)), gap16,
         Field('Role', role), gap16,
+        Field('Contact number', phone, hint: '+92 300 1234567', keyboard: TextInputType.phone), gap16,
         if (error != null) ...[ErrorBanner(error!), gap16],
         PrimaryBtn('Save changes', onTap: () {
           if (name.text.trim().isEmpty) { setState(() => error = 'Name cannot be empty.'); return; }
-          store.updateProfile(name.text.trim(), role.text.trim());
+          final ph = phone.text.trim();
+          if (ph.isNotEmpty && AppStore.normPhone(ph).length < 8) { setState(() => error = 'Enter the number with country code, e.g. +92 300 1234567.'); return; }
+          store.updateProfile(name.text.trim(), role.text.trim(), ph);
           Navigator.of(context).pop();
           toast(context, 'Profile saved');
         }),
@@ -232,9 +236,10 @@ class PrivacyScreen extends StatelessWidget {
         title: 'Privacy',
         body: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Card2(child: Column(children: [
-            sw('Show online status', 'Teammates see when you are active', 'online'),
-            sw('Read receipts', 'Show when you have read chat messages', 'read'),
-            sw('Discoverable by email', 'Others can find you to invite', 'find'),
+            sw('Show online status', 'If off, you also cannot see teammates\' status', 'online'),
+            sw('Read receipts', 'If off, you also cannot see when others read your messages', 'read'),
+            sw('Discoverable by email', 'If off, you cannot add teammates by email either', 'discEmail'),
+            sw('Discoverable by contact no.', 'If off, you cannot add teammates by number either', 'discPhone'),
           ])),
           const SectionTitle('Default permission for shared files'),
           Chips(const ['view', 'edit'], '${store.settings['perm']}', (v) => store.update(() => store.settings['perm'] = v), labels: const {'view': 'Can view', 'edit': 'Can edit'}),

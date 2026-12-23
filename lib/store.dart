@@ -98,8 +98,11 @@ class AppStore extends ChangeNotifier {
   int _seq = 100;
   Timer? _debounce;
   StreamSubscription? _inboxSub;
+  final List<StreamSubscription> _presSubs = [];
+  Set<String> _presUids = {};
+  Map<String, Map<String, dynamic>> presence = {};
 
-  static const _defaultSettings = {'reminders': true, 'summary': true, 'team': false, 'push': true, 'email': false, 'comments': true, 'online': true, 'read': true, 'find': false, 'perm': 'view'};
+  static const _defaultSettings = {'reminders': true, 'summary': true, 'team': false, 'push': true, 'email': false, 'comments': true, 'online': true, 'read': true, 'discEmail': true, 'discPhone': true, 'perm': 'view'};
 
   Future<void> load() async {
     _p = await SharedPreferences.getInstance();
@@ -120,7 +123,7 @@ class AppStore extends ChangeNotifier {
     try {
       final prof = await _db.collection('users').doc(uid).get().timeout(const Duration(seconds: 8));
       if (prof.exists) {
-        user = {'name': prof['name'] ?? user['name']!, 'email': prof['email'] ?? user['email']!, 'role': prof['role'] ?? 'Team member'};
+        user = {'name': prof['name'] ?? user['name']!, 'email': prof['email'] ?? user['email']!, 'role': prof['role'] ?? 'Team member', 'phone': (prof.data()?['phone'] ?? '').toString()};
       } else {
         await _db.collection('users').doc(uid).set({'name': user['name'], 'email': user['email'], 'emailLower': (user['email'] ?? '').toLowerCase(), 'role': user['role']});
       }
@@ -132,6 +135,8 @@ class AppStore extends ChangeNotifier {
     if (team.isEmpty) team = [Member(user['name']!, user['role']!, user['email']!, 0, 0, 0, uid: uid)];
     loggedIn = true;
     _listenInbox();
+    _listenPresence();
+    setPresence(true);
     await _save(cloud: false);
     notifyListeners();
   }
@@ -233,6 +238,8 @@ class AppStore extends ChangeNotifier {
       team = [Member(user['name']!, 'Team member', user['email']!, 0, 0, 0, uid: uid)];
       loggedIn = true;
       _listenInbox();
+      _listenPresence();
+      setPresence(true);
       await _save();
       notifyListeners();
       return null;
@@ -330,6 +337,11 @@ class AppStore extends ChangeNotifier {
 
   Future<void> logout() async {
     await _save();
+    try { await setPresence(false); } catch (_) {}
+    for (final x in _presSubs) { x.cancel(); }
+    _presSubs.clear();
+    _presUids = {};
+    presence = {};
     _inboxSub?.cancel();
     try { await GoogleSignIn().signOut(); } catch (_) {}
     await _auth.signOut();
@@ -340,27 +352,115 @@ class AppStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> updateProfile(String name, String role) async {
+  Future<void> updateProfile(String name, String role, String phone) async {
     final oldName = user['name'] ?? '';
-    user = {'name': name, 'email': user['email'] ?? '', 'role': role};
+    user = {'name': name, 'email': user['email'] ?? '', 'role': role, 'phone': phone};
     for (final f in files) {
       if (f.owner == oldName) f.owner = name;
     }
     if (team.isNotEmpty) team[0] = Member(name, role, user['email']!, team[0].tasks, team[0].projects, team[0].files, uid: uid);
     try {
       await _auth.currentUser?.updateDisplayName(name);
-      await _db.collection('users').doc(uid).set({'name': name, 'role': role}, SetOptions(merge: true));
+      await _db.collection('users').doc(uid).set({'name': name, 'role': role, 'phone': phone, 'phoneNorm': normPhone(phone)}, SetOptions(merge: true));
     } catch (_) {}
     await _save();
     notifyListeners();
   }
 
-  /// Find a registered Tasker user by email.
+  static String normPhone(String p) => p.replaceAll(RegExp(r'[^0-9]'), '');
+
+  Member? _memberFrom(QueryDocumentSnapshot<Map<String, dynamic>> d, String fallbackEmail) =>
+      Member(d['name'] ?? '', d['role'] ?? 'Team member', d['email'] ?? fallbackEmail, 0, 0, 0, uid: d.id);
+
+  /// Find a registered Tasker user by email. Respects both sides' privacy switches.
   Future<Member?> findUser(String email) async {
     final q = await _db.collection('users').where('emailLower', isEqualTo: email.trim().toLowerCase()).limit(1).get();
     if (q.docs.isEmpty) return null;
     final d = q.docs.first;
-    return Member(d['name'] ?? '', d['role'] ?? 'Team member', d['email'] ?? email, 0, 0, 0, uid: d.id);
+    if (d.data()['discoverEmail'] == false) return null;
+    return _memberFrom(d, email);
+  }
+
+  /// Find a registered Tasker user by phone number (digits with country code).
+  Future<Member?> findByPhone(String phone) async {
+    final n = normPhone(phone);
+    final q = await _db.collection('users').where('phoneNorm', isEqualTo: n).limit(1).get();
+    if (q.docs.isEmpty) return null;
+    final d = q.docs.first;
+    if (d.data()['discoverPhone'] == false) return null;
+    return _memberFrom(d, '');
+  }
+
+  // ---------- presence ----------
+  Future<void> setPresence(bool active) async {
+    if (uid.isEmpty) return;
+    final show = setting('online');
+    try {
+      await _db.collection('users').doc(uid).set({
+        'showOnline': show,
+        'online': show && active,
+        'lastSeen': show ? FieldValue.serverTimestamp() : null,
+        'discoverEmail': setting('discEmail'),
+        'discoverPhone': setting('discPhone'),
+      }, SetOptions(merge: true));
+    } catch (_) {}
+  }
+
+  void _listenPresence() {
+    final ids = {for (final m in team) if (m.uid.isNotEmpty && m.uid != uid) m.uid};
+    if (ids.length == _presUids.length && ids.containsAll(_presUids)) return;
+    for (final x in _presSubs) { x.cancel(); }
+    _presSubs.clear();
+    _presUids = ids;
+    final list = ids.toList();
+    for (var i = 0; i < list.length; i += 30) {
+      final chunk = list.sublist(i, i + 30 > list.length ? list.length : i + 30);
+      _presSubs.add(_db.collection('users').where(FieldPath.documentId, whereIn: chunk).snapshots().listen((snap) {
+        for (final d in snap.docs) {
+          presence[d.id] = d.data();
+        }
+        notifyListeners();
+      }, onError: (_) {}));
+    }
+  }
+
+  /// null = hidden (either side switched it off); true = online now.
+  bool? isOnline(String peerUid) {
+    if (!setting('online')) return null;
+    final p = presence[peerUid];
+    if (p == null || p['showOnline'] != true) return null;
+    return p['online'] == true;
+  }
+
+  DateTime? lastSeen(String peerUid) {
+    if (!setting('online')) return null;
+    final p = presence[peerUid];
+    if (p == null || p['showOnline'] != true) return null;
+    final t = p['lastSeen'];
+    return t is Timestamp ? t.toDate() : null;
+  }
+
+  // ---------- 1:1 chat ----------
+  String chatId(String peer) => ([uid, peer]..sort()).join('_');
+
+  Future<void> openChat(String peer) =>
+      _db.collection('chats').doc(chatId(peer)).set({'members': [uid, peer]}, SetOptions(merge: true));
+
+  Stream<QuerySnapshot<Map<String, dynamic>>> chatStream(String peer) =>
+      _db.collection('chats').doc(chatId(peer)).collection('messages').orderBy('ts').snapshots();
+
+  Future<void> sendMessage(String peer, String text) =>
+      _db.collection('chats').doc(chatId(peer)).collection('messages').add({'from': uid, 'text': text, 'ts': FieldValue.serverTimestamp(), 'readAt': null});
+
+  /// Marks the peer's messages as read, but only if my read receipts are on.
+  Future<void> markRead(String peer, List<QueryDocumentSnapshot<Map<String, dynamic>>> docs) async {
+    if (!setting('read')) return;
+    for (final d in docs) {
+      final m = d.data();
+      if (m['from'] == peer && m['readAt'] == null) {
+        try { await d.reference.update({'readAt': FieldValue.serverTimestamp()}); } catch (_) {}
+      }
+    }
   }
 
   /// Publish a file's metadata to a teammate's inbox.
@@ -385,6 +485,7 @@ class AppStore extends ChangeNotifier {
   /// Apply a change, persist it and rebuild listeners.
   void update(void Function() change) {
     change();
+    _listenPresence();
     _save();
     notifyListeners();
   }
