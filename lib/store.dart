@@ -14,12 +14,12 @@ const monthNames = ['January', 'February', 'March', 'April', 'May', 'June', 'Jul
 const weekdayShort = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 class Project {
-  String id, name, group, description, start, end;
-  Project(this.id, this.name, this.group, this.description, this.start, this.end);
+  String id, name, group, description, start, end, logo;
+  Project(this.id, this.name, this.group, this.description, this.start, this.end, {this.logo = ''});
   Map<String, dynamic> toJson() =>
-      {'id': id, 'name': name, 'group': group, 'description': description, 'start': start, 'end': end};
+      {'id': id, 'name': name, 'group': group, 'description': description, 'start': start, 'end': end, 'logo': logo};
   factory Project.fromJson(Map<String, dynamic> j) =>
-      Project(j['id'], j['name'], j['group'], j['description'], j['start'], j['end']);
+      Project(j['id'], j['name'], j['group'], j['description'], j['start'], j['end'], logo: j['logo'] ?? '');
 }
 
 class Task {

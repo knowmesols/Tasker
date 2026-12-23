@@ -6,7 +6,6 @@ import '../widgets/common.dart';
 
 const _statuses = ['To-do', 'In Progress', 'Done'];
 const _statusLabel = {'To-do': 'To-do', 'In Progress': 'In Progress', 'Done': 'Completed'};
-const _times = ['09:00 AM', '10:00 AM', '11:00 AM', '12:00 PM', '01:00 PM', '03:00 PM', '05:00 PM', '07:00 PM', '09:00 PM'];
 List<String> get _dates {
   final n = DateTime.now();
   return [for (var i = -2; i < 12; i++) isoDate(DateTime(n.year, n.month, n.day + i))];
@@ -270,6 +269,11 @@ class TaskDetailsScreen extends StatelessWidget {
               ),
               gap8,
             ],
+            gap8,
+            AddSubRow(onAdd: (x) => store.update(() {
+              t.subs.add({'t': x, 'd': false});
+              if (t.status == 'Done') t.status = 'In Progress';
+            })),
           ]),
         );
       },
@@ -294,6 +298,7 @@ class _EditTaskState extends State<EditTaskScreen> {
   final title = TextEditingController();
   final desc = TextEditingController();
   late String project, date, time, status;
+  late List<Map<String, dynamic>> subs;
   String? error;
 
   @override
@@ -303,9 +308,10 @@ class _EditTaskState extends State<EditTaskScreen> {
     title.text = t.title;
     desc.text = t.description;
     project = t.projectId;
-    date = _dates.contains(t.date) ? t.date : _dates[2];
-    time = _times.contains(t.time) ? t.time : _times.first;
+    date = t.date;
+    time = RegExp(r'^\d{1,2}:\d{2} ?(AM|PM)$').hasMatch(t.time) ? t.time : '09:00 AM';
     status = t.status;
+    subs = [for (final x in t.subs) Map<String, dynamic>.from(x)];
   }
 
   @override
@@ -320,14 +326,16 @@ class _EditTaskState extends State<EditTaskScreen> {
         DropField<String>('Project', project, {for (final p in store.projects) p.id: p.name}, (v) => setState(() => project = v)),
         gap16,
         Row(children: [
-          Expanded(child: DropField<String>('Date', date, {for (final d in _dates) d: _dateLabel(d)}, (v) => setState(() => date = v))),
+          Expanded(child: DateField('Date', date, (v) => setState(() => date = v))),
           const SizedBox(width: 12),
-          Expanded(child: DropField<String>('Time', time, {for (final x in _times) x: x}, (v) => setState(() => time = v))),
+          Expanded(child: TimeField('Time', time, (v) => setState(() => time = v))),
         ]),
         gap16,
         Text('Status', style: ts(13, w: FontWeight.w500, color: C.text2)),
         gap8,
         Chips(_statuses, status, (v) => setState(() => status = v), labels: _statusLabel),
+        gap16,
+        SubtaskEditor(subs, () => setState(() {})),
         gap20,
         if (error != null) ...[ErrorBanner(error!), gap12],
         PrimaryBtn('Save changes', onTap: () {
@@ -342,6 +350,7 @@ class _EditTaskState extends State<EditTaskScreen> {
             t.date = date;
             t.time = time;
             t.status = status;
+            t.subs = subs;
           });
           Navigator.of(context).pop();
         }),
@@ -370,6 +379,7 @@ class _AddTaskState extends State<AddTaskScreen> {
   final desc = TextEditingController();
   late String project;
   String date = todayIso(), start = '03:00 PM', status = 'To-do';
+  final List<Map<String, dynamic>> subs = [];
   String? error;
 
   @override
@@ -397,7 +407,7 @@ class _AddTaskState extends State<AddTaskScreen> {
           setState(() => error = 'Enter a task name before adding it.');
           return;
         }
-        final t = Task(store.newId('t'), project, name.text.trim(), date, start, status, description: desc.text.trim());
+        final t = Task(store.newId('t'), project, name.text.trim(), date, start, status, description: desc.text.trim(), subs: subs);
         store.update(() {
           store.tasks.add(t);
           store.activity.insert(0, {'who': store.user['name']!, 'what': 'added the task ${t.title}', 'when': 'Just now'});
@@ -413,14 +423,16 @@ class _AddTaskState extends State<AddTaskScreen> {
         Field('Description (optional)', desc, lines: 3),
         gap16,
         Row(children: [
-          Expanded(child: DropField<String>('Date', date, {for (final d in _dates) d: _dateLabel(d)}, (v) => setState(() => date = v))),
+          Expanded(child: DateField('Date', date, (v) => setState(() => date = v))),
           const SizedBox(width: 12),
-          Expanded(child: DropField<String>('Start Time', start, {for (final x in _times) x: x}, (v) => setState(() => start = v))),
+          Expanded(child: TimeField('Start Time', start, (v) => setState(() => start = v))),
         ]),
         gap16,
         Text('Status', style: ts(13, w: FontWeight.w500, color: C.text2)),
         gap8,
         Chips(_statuses, status, (v) => setState(() => status = v), labels: _statusLabel),
+        gap16,
+        SubtaskEditor(subs, () => setState(() {})),
       ]),
     );
   }
@@ -457,6 +469,144 @@ class DropField<T> extends StatelessWidget {
           ),
         ),
       ),
+    ]);
+  }
+}
+
+String fmtTime(TimeOfDay t) {
+  final h = t.hourOfPeriod == 0 ? 12 : t.hourOfPeriod;
+  return '${h.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')} ${t.period == DayPeriod.am ? 'AM' : 'PM'}';
+}
+
+TimeOfDay parseTime(String v) {
+  final m = RegExp(r'^(\d{1,2}):(\d{2}) ?(AM|PM)$').firstMatch(v.trim());
+  if (m == null) return const TimeOfDay(hour: 9, minute: 0);
+  var h = int.parse(m[1]!) % 12;
+  if (m[3] == 'PM') h += 12;
+  return TimeOfDay(hour: h, minute: int.parse(m[2]!));
+}
+
+Widget _pickerBox(String label, String text, IconData icon, VoidCallback onTap) {
+  final dark = store.themeMode == 'Dark';
+  return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    Text(label, style: ts(13, w: FontWeight.w500, color: dark ? Colors.white70 : C.text2)),
+    const SizedBox(height: 6),
+    InkWell(
+      borderRadius: BorderRadius.circular(14),
+      onTap: onTap,
+      child: Container(
+        height: 52,
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        decoration: BoxDecoration(color: dark ? const Color(0xFF14301F) : Colors.white, border: Border.all(color: C.border), borderRadius: BorderRadius.circular(14)),
+        child: Row(children: [
+          Expanded(child: Text(text, overflow: TextOverflow.ellipsis, style: ts(14, color: dark ? Colors.white : C.text))),
+          Icon(icon, color: C.icon, size: 20),
+        ]),
+      ),
+    ),
+  ]);
+}
+
+/// Calendar date picker. Value is an ISO date (yyyy-mm-dd).
+class DateField extends StatelessWidget {
+  final String label, value;
+  final ValueChanged<String> onChanged;
+  final DateTime? first;
+  const DateField(this.label, this.value, this.onChanged, {super.key, this.first});
+  @override
+  Widget build(BuildContext context) {
+    final cur = DateTime.tryParse(value) ?? DateTime.now();
+    return _pickerBox(label, _dateLabel(value), Icons.calendar_month_rounded, () async {
+      final lo = first ?? DateTime(2020);
+      final d = await showDatePicker(
+        context: context,
+        initialDate: cur.isBefore(lo) ? lo : cur,
+        firstDate: lo,
+        lastDate: DateTime(2035, 12, 31),
+      );
+      if (d != null) onChanged(isoDate(d));
+    });
+  }
+}
+
+/// Digital clock time picker. Value looks like "03:30 PM".
+class TimeField extends StatelessWidget {
+  final String label, value;
+  final ValueChanged<String> onChanged;
+  const TimeField(this.label, this.value, this.onChanged, {super.key});
+  @override
+  Widget build(BuildContext context) {
+    return _pickerBox(label, value, Icons.access_time_rounded, () async {
+      final t = await showTimePicker(
+        context: context,
+        initialTime: parseTime(value),
+        initialEntryMode: TimePickerEntryMode.input,
+        builder: (c, w) => MediaQuery(data: MediaQuery.of(c).copyWith(alwaysUse24HourFormat: false), child: w!),
+      );
+      if (t != null) onChanged(fmtTime(t));
+    });
+  }
+}
+
+/// Text box with an Add button for a new subtask.
+class AddSubRow extends StatefulWidget {
+  final ValueChanged<String> onAdd;
+  const AddSubRow({super.key, required this.onAdd});
+  @override
+  State<AddSubRow> createState() => _AddSubRowState();
+}
+
+class _AddSubRowState extends State<AddSubRow> {
+  final ctl = TextEditingController();
+  void _add() {
+    final t = ctl.text.trim();
+    if (t.isEmpty) return;
+    widget.onAdd(t);
+    ctl.clear();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(children: [
+      Expanded(
+        child: TextField(
+          controller: ctl,
+          onSubmitted: (_) => _add(),
+          style: ts(13),
+          decoration: InputDecoration(
+            hintText: 'Add a subtask', hintStyle: ts(13, color: C.off), isDense: true, filled: true, fillColor: Colors.white,
+            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+            enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: C.border)),
+            focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: C.primary, width: 2)),
+          ),
+        ),
+      ),
+      const SizedBox(width: 8),
+      IconButton.filled(tooltip: 'Add subtask', style: IconButton.styleFrom(backgroundColor: C.primary, minimumSize: const Size(48, 48)), onPressed: _add, icon: const Icon(Icons.add_rounded, color: Colors.white)),
+    ]);
+  }
+}
+
+/// Editable subtask list used on Add/Edit task.
+class SubtaskEditor extends StatelessWidget {
+  final List<Map<String, dynamic>> subs;
+  final VoidCallback onChanged;
+  const SubtaskEditor(this.subs, this.onChanged, {super.key});
+  @override
+  Widget build(BuildContext context) {
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text('Subtasks', style: ts(13, w: FontWeight.w500, color: C.text2)),
+      gap8,
+      for (var i = 0; i < subs.length; i++)
+        Card2(
+          padding: const EdgeInsets.only(left: 16, right: 4, top: 2, bottom: 2),
+          child: Row(children: [
+            Expanded(child: Text(subs[i]['t'] as String, style: ts(13, color: _fg()))),
+            IconButton(tooltip: 'Remove subtask', icon: const Icon(Icons.close_rounded, size: 18, color: C.grey), onPressed: () { subs.removeAt(i); onChanged(); }),
+          ]),
+        ),
+      if (subs.isNotEmpty) gap8,
+      AddSubRow(onAdd: (t) { subs.add({'t': t, 'd': false}); onChanged(); }),
     ]);
   }
 }

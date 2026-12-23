@@ -1,4 +1,7 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:path_provider/path_provider.dart';
 import '../main.dart';
 import '../store.dart';
 import '../theme.dart';
@@ -7,6 +10,12 @@ import 'home.dart';
 import 'tasks.dart';
 
 Color _fg() => store.themeMode == 'Dark' ? Colors.white : C.text;
+
+ImageProvider projectLogo(String path) {
+  if (path.isNotEmpty && File(path).existsSync()) return FileImage(File(path));
+  return const AssetImage('assets/app_logo.png');
+}
+
 
 class AddProjectScreen extends StatefulWidget {
   const AddProjectScreen({super.key});
@@ -18,22 +27,38 @@ class _AddProjectState extends State<AddProjectScreen> {
   final name = TextEditingController();
   final desc = TextEditingController();
   String group = 'Work';
-  late String start = _opts(0)[0], end = _opts(0)[3];
-  bool logoDone = false;
+  String start = todayIso(), end = isoDate(DateTime.now().add(const Duration(days: 30)));
+  String logoPath = '';
   String? error;
-
-  static List<String> _opts(int base) {
-    final n = DateTime.now();
-    return [for (final d in const [0, 7, 14, 30, 60, 90, 120]) isoDate(DateTime(n.year, n.month, n.day + base + d))];
-  }
 
   static String _label(String iso) {
     final p = DateTime.parse(iso);
     return '${p.day} ${monthNames[p.month - 1]}, ${p.year}';
   }
 
-  late final startItems = {for (final d in _opts(0)) d: _label(d)};
-  late final endItems = {for (final d in _opts(0).skip(1)) d: _label(d)};
+  Future<void> _pickLogo() async {
+    final src = await showModalBottomSheet<ImageSource>(
+      context: context,
+      builder: (c) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          ListTile(leading: const Icon(Icons.photo_library_rounded, color: C.primary), title: const Text('Choose from gallery'), onTap: () => Navigator.pop(c, ImageSource.gallery)),
+          ListTile(leading: const Icon(Icons.photo_camera_rounded, color: C.primary), title: const Text('Take a photo'), onTap: () => Navigator.pop(c, ImageSource.camera)),
+          if (logoPath.isNotEmpty) ListTile(leading: const Icon(Icons.restart_alt_rounded, color: C.primary), title: const Text('Use Tasker logo'), onTap: () { Navigator.pop(c); setState(() => logoPath = ''); }),
+        ]),
+      ),
+    );
+    if (src == null) return;
+    try {
+      final x = await ImagePicker().pickImage(source: src, maxWidth: 800, imageQuality: 85);
+      if (x == null) return;
+      final dir = await getApplicationDocumentsDirectory();
+      final dest = '${dir.path}/logo-${DateTime.now().millisecondsSinceEpoch}.jpg';
+      await File(x.path).copy(dest);
+      if (mounted) setState(() => logoPath = dest);
+    } catch (e) {
+      if (mounted) setState(() => error = 'Could not load the image: $e');
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -49,7 +74,7 @@ class _AddProjectState extends State<AddProjectScreen> {
           setState(() => error = 'End date cannot be before the start date.');
           return;
         }
-        final p = Project(store.newId('p'), name.text.trim(), group, desc.text.trim(), _label(start), _label(end));
+        final p = Project(store.newId('p'), name.text.trim(), group, desc.text.trim(), _label(start), _label(end), logo: logoPath);
         store.update(() {
           store.projects.add(p);
           store.activity.insert(0, {'who': store.user['name']!, 'what': 'created the project ${p.name}', 'when': 'Just now'});
@@ -64,17 +89,17 @@ class _AddProjectState extends State<AddProjectScreen> {
         if (error != null) ...[ErrorBanner(error!), gap16],
         Field('Description', desc, lines: 4, hint: 'What is this project about?'),
         gap16,
-        DropField<String>('Start Date', start, startItems, (v) => setState(() => start = v)),
+        DateField('Start Date', start, (v) => setState(() { start = v; if (end.compareTo(start) < 0) end = start; })),
         gap16,
-        DropField<String>('End Date', end, endItems, (v) => setState(() => end = v)),
+        DateField('End Date', end, (v) => setState(() => end = v), first: DateTime.parse(start)),
         gap16,
         Card2(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
           child: Row(children: [
-            const CircleAvatar(radius: 22, backgroundImage: AssetImage('assets/logo.png')),
+            CircleAvatar(radius: 22, backgroundImage: projectLogo(logoPath)),
             const SizedBox(width: 12),
-            Expanded(child: Text(logoDone ? 'Logo selected' : 'Project logo', style: ts(14, w: FontWeight.w600, color: _fg()))),
-            SmallLink(logoDone ? 'Logo updated' : 'Change Logo', () => setState(() => logoDone = true)),
+            Expanded(child: Text(logoPath.isEmpty ? 'Project logo (Tasker default)' : 'Custom logo selected', style: ts(14, w: FontWeight.w600, color: _fg()))),
+            SmallLink('Change Logo', _pickLogo),
           ]),
         ),
       ]),
@@ -157,7 +182,7 @@ class ProjectScreen extends StatelessWidget {
           body: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Card2(
               child: Row(children: [
-                const CircleAvatar(radius: 24, backgroundImage: AssetImage('assets/logo.png')),
+                CircleAvatar(radius: 24, backgroundImage: projectLogo(p.logo)),
                 const SizedBox(width: 14),
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
