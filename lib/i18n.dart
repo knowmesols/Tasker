@@ -23,6 +23,7 @@ class Text extends StatelessWidget {
   final int? maxLines;
   final TextOverflow? overflow;
   final bool? softWrap;
+  static Widget rich(InlineSpan span, {Key? key, TextAlign? textAlign}) => m.Text.rich(span, key: key, textAlign: textAlign);
   const Text(this.data, {super.key, this.style, this.textAlign, this.maxLines, this.overflow, this.softWrap});
   @override
   Widget build(BuildContext context) => ValueListenableBuilder<String>(

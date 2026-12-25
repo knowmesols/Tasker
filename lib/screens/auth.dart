@@ -259,8 +259,8 @@ class _LoginState extends State<LoginScreen> {
         Center(
           child: GestureDetector(
             onTap: () => go(context, '/register'),
-            child: Text.rich(TextSpan(text: 'New to Tasker? ', style: ts(13, color: C.grey), children: [
-              TextSpan(text: 'Create an account', style: ts(13, w: FontWeight.w600, color: C.dark)),
+            child: Text.rich(TextSpan(text: tr('New to Tasker? '), style: ts(13, color: C.grey), children: [
+              TextSpan(text: tr('Create an account'), style: ts(13, w: FontWeight.w600, color: C.dark)),
             ])),
           ),
         ),
@@ -394,8 +394,8 @@ class _RegisterState extends State<RegisterScreen> {
         Center(
           child: GestureDetector(
             onTap: () => Navigator.of(context).pop(),
-            child: Text.rich(TextSpan(text: 'Already have an account? ', style: ts(13, color: C.grey), children: [
-              TextSpan(text: 'Log in', style: ts(13, w: FontWeight.w600, color: C.dark)),
+            child: Text.rich(TextSpan(text: tr('Already have an account? '), style: ts(13, color: C.grey), children: [
+              TextSpan(text: tr('Log in'), style: ts(13, w: FontWeight.w600, color: C.dark)),
             ])),
           ),
         ),
