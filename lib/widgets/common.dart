@@ -1,4 +1,5 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import '../i18n.dart';
 import '../theme.dart';
 import '../main.dart';
 
@@ -168,10 +169,12 @@ class Field extends StatelessWidget {
   final TextInputType? keyboard;
   final int lines;
   final ValueChanged<String>? onChanged;
-  const Field(this.label, this.controller, {super.key, this.hint, this.password = false, this.keyboard, this.lines = 1, this.onChanged});
+  final bool readOnly;
+  final Widget? suffix;
+  const Field(this.label, this.controller, {super.key, this.hint, this.password = false, this.keyboard, this.lines = 1, this.onChanged, this.readOnly = false, this.suffix});
   @override
   Widget build(BuildContext context) {
-    return PwField(label, controller, hint: hint, password: password, keyboard: keyboard, lines: lines, onChanged: onChanged);
+    return PwField(label, controller, hint: hint, password: password, keyboard: keyboard, lines: lines, onChanged: onChanged, readOnly: readOnly, suffix: suffix);
   }
 }
 
@@ -183,7 +186,9 @@ class PwField extends StatefulWidget {
   final TextInputType? keyboard;
   final int lines;
   final ValueChanged<String>? onChanged;
-  const PwField(this.label, this.controller, {super.key, this.hint, this.password = false, this.keyboard, this.lines = 1, this.onChanged});
+  final bool readOnly;
+  final Widget? suffix;
+  const PwField(this.label, this.controller, {super.key, this.hint, this.password = false, this.keyboard, this.lines = 1, this.onChanged, this.readOnly = false, this.suffix});
   @override
   State<PwField> createState() => _PwFieldState();
 }
@@ -203,12 +208,13 @@ class _PwFieldState extends State<PwField> {
         minLines: widget.lines,
         maxLines: widget.password ? 1 : widget.lines,
         onChanged: widget.onChanged,
-        style: ts(14, color: dark ? Colors.white : C.text),
+        readOnly: widget.readOnly,
+        style: ts(14, color: widget.readOnly ? C.grey : (dark ? Colors.white : C.text)),
         decoration: InputDecoration(
           hintText: widget.hint,
           hintStyle: ts(14, color: C.off),
           filled: true,
-          fillColor: dark ? const Color(0xFF14301F) : Colors.white,
+          fillColor: widget.readOnly ? (dark ? const Color(0xFF102618) : const Color(0xFFF1F7F3)) : (dark ? const Color(0xFF14301F) : Colors.white),
           contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
           enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: C.border)),
           focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: C.primary, width: 2)),
@@ -217,7 +223,7 @@ class _PwFieldState extends State<PwField> {
                   tooltip: 'Show or hide password',
                   icon: Icon(hide ? Icons.visibility_outlined : Icons.visibility_off_outlined, color: C.grey),
                   onPressed: () => setState(() => hide = !hide))
-              : null,
+              : widget.suffix,
         ),
       ),
     ]);
@@ -394,4 +400,12 @@ void toast(BuildContext c, String msg) {
     behavior: SnackBarBehavior.floating,
     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
   ));
+}
+
+/// Default user avatar: a person icon on a soft green circle.
+class UserAvatar extends StatelessWidget {
+  final double radius;
+  const UserAvatar({super.key, this.radius = 24});
+  @override
+  Widget build(BuildContext context) => CircleAvatar(radius: radius, backgroundColor: C.light, child: Icon(Icons.person_rounded, size: radius * 1.2, color: C.primary));
 }

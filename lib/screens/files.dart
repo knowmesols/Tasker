@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import '../i18n.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
@@ -94,9 +95,13 @@ class _FilesState extends State<FilesScreen> {
                       Text(f.owner == _me ? '${f.size} · ${f.shared.isEmpty ? 'Only you' : 'Shared with ${f.shared.length}'}' : '${f.size} · from ${f.owner}', style: ts(11, color: C.grey)),
                     ]),
                   ),
-                  if (f.owner == _me)
-                    IconButton(tooltip: 'Share', icon: const Icon(Icons.share_rounded, color: C.dark, size: 20), onPressed: () => go(context, '/share', args: f.id))
-                  else
+                  if (f.owner == _me) ...[
+                    IconButton(tooltip: 'Share', icon: const Icon(Icons.share_rounded, color: C.dark, size: 20), onPressed: () => go(context, '/share', args: f.id)),
+                    IconButton(tooltip: 'Delete file', icon: const Icon(Icons.delete_outline_rounded, color: Color(0xFFDC2626), size: 22), onPressed: () async {
+                      final ok = await confirmDialog(context, 'Delete ${f.name}?', 'People it was shared with will lose access.', 'Delete');
+                      if (ok && context.mounted) await store.deleteFile(f);
+                    }),
+                  ] else
                     Badge2(f.shared[_me] == 'edit' ? 'Can edit' : 'Can view', C.light, C.okFg),
                 ]),
               ),
@@ -285,7 +290,7 @@ class _ShareState extends State<ShareScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final people = store.team.where((m) => m.name != _me).toList();
+    final people = store.team.where((m) => m.uid != store.uid).toList();
     if (sent) {
       return Screen(
         title: 'Share File',
@@ -332,7 +337,11 @@ class _ShareState extends State<ShareScreen> {
       body: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Card2(child: Row(children: [typeTile(f.type), const SizedBox(width: 12), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(f.name, style: ts(14, w: FontWeight.w500, color: _fg())), Text(f.size, style: ts(11, color: C.grey))]))])),
         SectionTitle('Share with'),
-        Card2(
+        if (people.isEmpty) Card2(child: Column(children: [
+          Text('You have no teammates yet. Add a teammate first, then you can share files with them.', style: ts(13, color: C.grey, h: 1.5)),
+          gap12,
+          PrimaryBtn('Add teammate', secondary: true, onTap: () => go(context, '/invite')),
+        ])) else Card2(
           padding: EdgeInsets.zero,
           child: Column(children: [
             for (var i = 0; i < people.length; i++)
@@ -507,8 +516,8 @@ class _FileDetailsState extends State<FileDetailsScreen> {
               PrimaryBtn('Delete file', danger: true, onTap: () async {
                 final ok = await confirmDialog(context, 'Delete ${f.name}?', 'People it was shared with will lose access.', 'Delete');
                 if (ok && context.mounted) {
-                  store.update(() => store.files.removeWhere((e) => e.id == f.id));
-                  Navigator.of(context).pop();
+                  await store.deleteFile(f);
+                  if (context.mounted) Navigator.of(context).pop();
                 }
               }),
             ],

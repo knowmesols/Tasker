@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'i18n.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_facebook_auth/flutter_facebook_auth.dart';
 import 'package:http/http.dart' as http;
@@ -109,6 +110,7 @@ class AppStore extends ChangeNotifier {
     onboarded = _p.getBool('onboarded') ?? false;
     themeMode = _p.getString('themeMode') ?? 'Light';
     language = _p.getString('language') ?? 'English';
+    langN.value = language;
     final u = _auth.currentUser;
     if (u != null) {
       await _enter(u);
@@ -471,6 +473,16 @@ class AppStore extends ChangeNotifier {
     });
   }
 
+  /// Deletes my file and revokes access for everyone it was shared with.
+  Future<void> deleteFile(FileItem f) async {
+    for (final m in team) {
+      if (m.uid.isNotEmpty && m.uid != uid) {
+        try { await unshareFromInbox(f, m.uid); } catch (_) {}
+      }
+    }
+    update(() => files.removeWhere((e) => e.id == f.id));
+  }
+
   Future<void> unshareFromInbox(FileItem f, String toUid) async {
     await _db.collection('inbox').doc(toUid).collection('files').doc(f.id).delete();
   }
@@ -485,6 +497,7 @@ class AppStore extends ChangeNotifier {
   /// Apply a change, persist it and rebuild listeners.
   void update(void Function() change) {
     change();
+    langN.value = language;
     _listenPresence();
     _save();
     notifyListeners();

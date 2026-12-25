@@ -1,5 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter_native_contact_picker/flutter_native_contact_picker.dart';
+import 'package:flutter/material.dart' hide Text;
+import '../i18n.dart';
 import '../main.dart';
 import '../store.dart';
 import '../theme.dart';
@@ -130,6 +132,20 @@ class _InviteState extends State<InviteScreen> {
   List<Member> fbFriends = [];
   String? fbError;
   String sentTo = '';
+  Future<void> _pickContact() async {
+    try {
+      final dynamic c = await FlutterNativeContactPicker().selectContact();
+      if (c == null) return;
+      final dynamic nums = c.phoneNumbers;
+      final String n = (nums is List && nums.isNotEmpty) ? '${nums.first}' : '';
+      if (!mounted) return;
+      if (n.isEmpty) { setState(() => error = 'That contact has no phone number.'); return; }
+      setState(() { phone.text = n; error = null; });
+    } catch (_) {
+      if (mounted) setState(() => error = 'Could not open your contacts.');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     if (sent) {
@@ -190,7 +206,8 @@ class _InviteState extends State<InviteScreen> {
           setState(() { busy = false; sent = true; sentTo = found!.name; });
         }),
         gap20,
-        Field('Or contact number', phone, hint: '+92 300 1234567', keyboard: TextInputType.phone),
+        Field('Or contact number', phone, hint: '+92 300 1234567', keyboard: TextInputType.phone,
+            suffix: IconButton(tooltip: 'Choose from contacts', icon: const Icon(Icons.contacts_rounded, color: C.primary), onPressed: _pickContact)),
         gap12,
         PrimaryBtn(phoneBusy ? 'Looking up...' : 'Add by number', secondary: true, onTap: phoneBusy ? null : () async {
           final n = AppStore.normPhone(phone.text);

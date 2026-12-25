@@ -1,4 +1,5 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import '../i18n.dart';
 import '../main.dart';
 import '../store.dart';
 import '../theme.dart';
@@ -29,7 +30,7 @@ class HomeScreen extends StatelessWidget {
             Row(children: [
               GestureDetector(
                 onTap: () => go(context, '/settings'),
-                child: const CircleAvatar(radius: 23, backgroundImage: AssetImage('assets/avatar.png')),
+                child: const UserAvatar(radius: 23),
               ),
               const SizedBox(width: 14),
               Expanded(

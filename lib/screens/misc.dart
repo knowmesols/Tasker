@@ -1,4 +1,5 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import '../i18n.dart';
 import '../main.dart';
 import '../store.dart';
 import '../theme.dart';
@@ -163,7 +164,7 @@ class SettingsScreen extends StatelessWidget {
           Card2(
             onTap: () => go(context, '/edit-profile'),
             child: Row(children: [
-              const CircleAvatar(radius: 28, backgroundImage: AssetImage('assets/avatar.png')),
+              const UserAvatar(radius: 28),
               const SizedBox(width: 14),
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(store.user['name'] ?? '', style: ts(16, w: FontWeight.w600, color: _fg())), Text(store.user['email'] ?? '', style: ts(12, color: C.grey))])),
               const Icon(Icons.chevron_right_rounded, color: C.grey),
@@ -198,6 +199,7 @@ class EditProfileScreen extends StatefulWidget {
 class _EditProfileState extends State<EditProfileScreen> {
   late final name = TextEditingController(text: store.user['name']);
   late final role = TextEditingController(text: store.user['role']);
+  late final emailCtl = TextEditingController(text: store.user['email'] ?? '');
   late final phone = TextEditingController(text: store.user['phone'] ?? '');
   String? error;
   @override
@@ -205,10 +207,10 @@ class _EditProfileState extends State<EditProfileScreen> {
     return Screen(
       title: 'Edit profile',
       body: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Center(child: CircleAvatar(radius: 44, backgroundImage: AssetImage('assets/avatar.png'))),
+        const Center(child: UserAvatar(radius: 44)),
         gap20,
         Field('Full name', name), gap16,
-        Text('Email: ${store.user['email']}', style: ts(13, color: C.grey)), gap16,
+        Field('Email', emailCtl, readOnly: true, suffix: const Icon(Icons.lock_outline_rounded, size: 18, color: C.grey)), gap16,
         Field('Role', role), gap16,
         Field('Contact number', phone, hint: '+92 300 1234567', keyboard: TextInputType.phone), gap16,
         if (error != null) ...[ErrorBanner(error!), gap16],

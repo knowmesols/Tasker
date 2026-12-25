@@ -1,6 +1,7 @@
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'store.dart';
+import 'i18n.dart' show langN, isRtl;
 import 'theme.dart';
 import 'screens/auth.dart';
 import 'screens/home.dart';
@@ -39,6 +40,10 @@ class TaskerApp extends StatelessWidget {
         return MaterialApp(
           title: 'Tasker',
           debugShowCheckedModeBanner: false,
+          builder: (context, child) => ValueListenableBuilder<String>(
+            valueListenable: langN,
+            builder: (_, __, ___) => Directionality(textDirection: isRtl ? TextDirection.rtl : TextDirection.ltr, child: child!),
+          ),
           theme: buildTheme(dark),
           initialRoute: '/splash',
           onGenerateRoute: (s) {
